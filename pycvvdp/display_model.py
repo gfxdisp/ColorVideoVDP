@@ -393,7 +393,7 @@ class vvdp_display_photo_eotf(vvdp_display_photometry):
 # and visual degrees. Check 'display_size_m' and 'display_size_deg' class
 # properties for that.
 #
-# R = fvvdp_display_geometry(resolution, distance_m=None, distance_display_heights=None,
+# R = vvdp_display_geometry(resolution, distance_m=None, distance_display_heights=None,
 #                            fov_horizontal=None, fov_vertical=None, fov_diagonal=None,
 #                            diagonal_size_inches=None)
 #
@@ -410,15 +410,15 @@ class vvdp_display_photo_eotf(vvdp_display_photometry):
 # # HTC Pro
 # # Note that the viewing distance must be specified even though the resolution
 # # and 'fov_diagonal' are enough to find pix_per_deg.
-# R = fvvdp_display_geometry( (1440, 1600), distance_m=3, fov_diagonal=110 )
+# R = vvdp_display_geometry( (1440, 1600), distance_m=3, fov_diagonal=110 )
 # R.get_ppd( torch.tensor( [0, 10, 20, 30, 40])) # pix per deg at the given eccentricities
 #
 # # 30" 4K monitor seen from 0.6 meters
-# R = fvvdp_display_geometry( (3840, 2160), diagonal_size_inches=30, distance_m=0.6 )
+# R = vvdp_display_geometry( (3840, 2160), diagonal_size_inches=30, distance_m=0.6 )
 # R.get_ppd()
 #
 # # 47" SIM2 display seen from 3 display heights
-# R = fvvdp_display_geometry( (1920, 1080), diagonal_size_inches=47, distance_display_heights=3 )
+# R = vvdp_display_geometry( (1920, 1080), diagonal_size_inches=47, distance_display_heights=3 )
 # R.get_ppd()
 #
 # Some information about the effective FOV of VR headsets
