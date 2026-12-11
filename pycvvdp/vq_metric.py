@@ -58,6 +58,13 @@ class vq_metric:
             self.display_photometry = display_photometry
             self.display_name = "unspecified"
 
+        if display_geometry is None:
+            from pycvvdp.display_model import vvdp_display_geometry
+            self.display_geometry = vvdp_display_geometry.load(display_name, config_paths)
+        else:
+            self.display_geometry = display_geometry
+
+
     '''
     Set the base name and path for any extra debuging info or outputs that a metric may produce.
     '''

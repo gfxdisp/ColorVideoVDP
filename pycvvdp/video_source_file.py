@@ -10,6 +10,8 @@ import torch
 import ffmpeg
 import re
 import math
+import threading
+import queue
 
 import scipy.io as sio
 
@@ -67,9 +69,51 @@ def load_image_as_array(imgfile):
     return img
 
 
+'''
+Read frames from ffmpeg's pipe in a background thread, so that video decoding overlaps with
+the metric computation. Without it, ffmpeg cannot decode ahead because the OS pipe buffer
+is much smaller than a frame. The function must not hold a reference to the video_reader
+so that the reader can still be garbage-collected (and its ffmpeg process killed).
+An empty buffer is put into the queue when the end of the stream is reached.
+'''
+def _prefetch_frames(stream, frame_bytes, frame_queue, stop_event):
+
+    def put(item):
+        while not stop_event.is_set():
+            try:
+                frame_queue.put(item, timeout=0.1)
+                return
+            except queue.Full:
+                pass
+
+    try:
+        while not stop_event.is_set():
+            # A new buffer for each frame, as the frames are kept in the queue. A bytearray
+            # (unlike bytes) makes the numpy array writable, so it can be wrapped by a tensor without a copy
+            buf = bytearray(frame_bytes)
+            view = memoryview(buf)
+            n_read = 0
+            while n_read < frame_bytes:
+                n = stream.readinto(view[n_read:])
+                if not n:
+                    break
+                n_read += n
+            if n_read < frame_bytes:  # End of the stream (a partial frame is discarded)
+                break
+            put(buf)
+    except (ValueError, OSError):  # The pipe was closed
+        pass
+    put(bytearray())
+
+
 class video_reader:
 
+    prefetch_frames = 4  # How many frames to decode ahead
+
     def __init__(self, vidfile, frames=-1, resize_fn=None, resize_height=-1, resize_width=-1, verbose=False):
+
+        self._frame_queue = None
+        self._eof = False
 
         if not os.path.isfile(vidfile):
             raise vq_exception("File \"" + vidfile + "\" not found")
@@ -146,9 +190,24 @@ class video_reader:
         #.global_args('-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda') - no effect on decoding speed
         self.process = ffmpeg.run_async(stream, pipe_stdout=True)
 
+    # Started on the first read, as subclasses may change frame_bytes after _setup_ffmpeg
+    def _start_prefetch(self):
+        self._frame_queue = queue.Queue(maxsize=self.prefetch_frames)
+        self._stop_prefetch = threading.Event()
+        self._prefetch_thread = threading.Thread(target=_prefetch_frames, daemon=True,
+            args=(self.process.stdout, self.frame_bytes, self._frame_queue, self._stop_prefetch))
+        self._prefetch_thread.start()
+
     def get_frame(self):
-        in_bytes = self.process.stdout.read(self.frame_bytes )
-        if not in_bytes or (self.frames!=-1 and self.curr_frame == self.frames):
+        if self._eof:
+            return None
+        if self._frame_queue is None:
+            self._start_prefetch()
+        in_bytes = self._frame_queue.get()
+        if not in_bytes:
+            self._eof = True
+            return None
+        if self.frames!=-1 and self.curr_frame == self.frames:
             return None
         in_frame = np.frombuffer(in_bytes, self.dtype)
         self.curr_frame += 1
@@ -157,7 +216,7 @@ class video_reader:
     def unpack(self, frame_np, device):
         if self.dtype == np.uint8:
             assert frame_np.dtype == np.uint8
-            frame_t_hwc = torch.tensor(frame_np, dtype=torch.uint8)
+            frame_t_hwc = torch.from_numpy(frame_np)
             max_value = 2**8 - 1
             frame_fp32 = frame_t_hwc.to(device).to(torch.float32)
         elif self.dtype == np.uint16:
@@ -173,7 +232,7 @@ class video_reader:
     def _npuint16_to_torchfp32(self, np_x_uint16, device):
         max_value = 2**16 - 1
         assert np_x_uint16.dtype == np.uint16
-        np_x_int16 = torch.tensor(np_x_uint16.astype(np.int16), dtype=torch.int16)
+        np_x_int16 = torch.from_numpy(np_x_uint16.view(np.int16))  # Reinterpret the bits, no copy
         torch_x_int32 = np_x_int16.to(device).to(torch.int32)
         torch_x_uint16 = torch_x_int32 & max_value
         torch_x_fp32 = torch_x_uint16.to(torch.float32)
@@ -184,9 +243,14 @@ class video_reader:
         self.close()
 
     def close(self):
+        if getattr(self, "_frame_queue", None) is not None:
+            self._stop_prefetch.set()
         if hasattr(self, "process") and not self.process is None:
-            self.process.stdout.close()
+            # Kill first, so that a blocked read in the prefetch thread returns before the pipe is closed
             self.process.kill() # We may wait forever if we do not read all the frames
+            if getattr(self, "_frame_queue", None) is not None:
+                self._prefetch_thread.join(timeout=5)
+            self.process.stdout.close()
             self.process = None
 
     def __enter__(self):
@@ -258,10 +322,9 @@ class video_reader_yuv_pytorch(video_reader):
 
     def unpack(self, x, device):
         Y = x[:self.y_pixels]
-        u = x[self.y_pixels:self.y_pixels+self.uv_pixels]
-        v = x[self.y_pixels+self.uv_pixels:]
+        uv = x[self.y_pixels:].reshape(2, self.uv_pixels)  # u and v planes are adjacent in the buffer, no copy
 
-        Yuv_float = self._fixed2float_upscale(Y, u, v, device)
+        Yuv_float = self._fixed2float_upscale(Y, uv, device)
 
         if self.color_space=='bt2020nc':
             # display-encoded (PQ) BT.2020 RGB image
@@ -286,12 +349,12 @@ class video_reader_yuv_pytorch(video_reader):
 
     def _np_to_torchfp32(self, X, device):
         if X.dtype == np.uint8:
-            return torch.tensor(X, dtype=torch.uint8).to(device).to(torch.float32)
+            return torch.from_numpy(X).to(device).to(torch.float32)
         elif X.dtype == np.uint16:
             return self._npuint16_to_torchfp32(X, device)
 
 
-    def _fixed2float_upscale(self, Y, u, v, device):
+    def _fixed2float_upscale(self, Y, uv, device):
         offset = 16/219
         weight = 1/(2**(self.bit_depth-8)*219)
         Yuv = torch.empty(self.height, self.width, 3, device=device)
@@ -302,7 +365,6 @@ class video_reader_yuv_pytorch(video_reader):
         offset = 128/224
         weight = 1/(2**(self.bit_depth-8)*224)
 
-        uv = np.stack((u, v))
         uv = self._np_to_torchfp32(uv, device)
         uv = torch.clip(weight*uv - offset, -0.5, 0.5).reshape(1, 2, self.uv_shape[0], self.uv_shape[1])
 
