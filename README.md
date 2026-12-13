@@ -377,6 +377,18 @@ If you found a way to improve ColorVideoVDP, submit your pull request. To ensure
 
 * Run `tests/test_all.py` before and after introducing your changes and compare the results. 
 
+# The family of VDP metrics
+
+We have released a series of VDP metrics, each with different features and strengths:
+
+| Metric | Predicts | Features | Prog. language |
+|--------|----------|----------|----------------|
+| [HDR-VDP](https://github.com/gfxdisp/hdrvdp) | Image quality, visibility, contrast distortions | Glare, aging | Matlab |
+| [FovVideoVDP](https://github.com/gfxdisp/FovVideoVDP) | Image/Video quality | Foveated and non-foveated viewing | Matlab, Python (PyTorch) |
+| [ColorVideoVDP](https://github.com/gfxdisp/ColorVideoVDP) | Image/Video quality, tone mapping quality | Colour (chromatic CSF) | Python (PyTorch), [C++/Halide](https://github.com/gfxdisp/ColorVideoVDP-halide), Matlab wrapper |
+
+Each of the above metrics works on both standard- and high-dynamic-range content (SDR/HDR). ColorVideoVDP is the latest metric. It is also the fastest, especially the Halide version. HDR-VDP is the most feature-rich but it is also the slowest and not recommended for video. 
+
 # Release notes
 
 * v0.6.0 (?)
