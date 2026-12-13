@@ -1374,10 +1374,10 @@ class cvvdp(vq_metric):
 
 register_metric( cvvdp )
 
-class cvvdp_0_5_6(cvvdp):
+class cvvdp_0_5_8(cvvdp):
     def __init__(self, config_paths=[], **kwargs):
-        path = os.path.join(os.path.dirname(__file__), "vvdp_data", 'cvvdp_parameters-0_5_6.json' )
+        path = os.path.join(os.path.dirname(__file__), "vvdp_data", 'cvvdp_parameters-0_5_8.json' )
         config_paths.insert(0,path)
         super().__init__(**kwargs, config_paths=config_paths)
 
-register_metric( cvvdp_0_5_6 )
+register_metric( cvvdp_0_5_8 )
