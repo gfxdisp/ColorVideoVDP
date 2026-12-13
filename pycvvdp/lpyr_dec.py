@@ -239,11 +239,8 @@ class lpyr_dec():
             y   = self.interleave_zeros_and_pad(y_a, dim=-1, exp_size=sz)
             y = Func.conv2d(y, K_horiz*2)
         else: # 'zero' or 'valid'
-            y_a = Func.conv_transpose2d(x_ch, K_vert*2, stride=(2,1), padding=(1,0))[:,:,0:sz[0],:]
-            y = Func.conv_transpose2d(y_a, K_horiz*2, stride=(1,2), padding=(0,1))[:,:,:,0:sz[1]]
-        # else:
-        #     y_a = Func.conv_transpose2d(x_ch, K_vert*2, stride=(2,1), padding=(1,0), output_padding=(2,0))[:,:,0:sz[0],:]
-        #     y = Func.conv_transpose2d(y_a, K_horiz*2, stride=(1,2), padding=(0,1), output_padding=(0,2))[:,:,:,0:sz[1]]
+            y_a = Func.conv_transpose2d(x_ch, K_vert*2, stride=(2,1), padding=(2,0), output_padding=(1,0))[:,:,0:sz[0],:]
+            y = Func.conv_transpose2d(y_a, K_horiz*2, stride=(1,2), padding=(0,2), output_padding=(0,1))[:,:,:,0:sz[1]]
 
         H = y.shape[-2]
         return y.view( x.shape[0:-2] + (H,-1) ) # Restore the batch dimensions
