@@ -22,7 +22,7 @@ from pycvvdp.vq_exception import vq_exception
 # For debugging only
 # from gfxdisp.pfs.pfs_torch import pfs_torch
 
-from pycvvdp.lpyr_dec import lpyr_dec_2, weber_contrast_pyr, log_contrast_pyr
+from pycvvdp.lpyr_dec import lpyr_dec_heatmap, weber_contrast_pyr, log_contrast_pyr
 
 import pycvvdp.utils as utils
 
@@ -183,7 +183,7 @@ class cvvdp_ml_base(cvvdp):
                 raise RuntimeError( f"Unknown contrast {self.contrast}" )
 
             if self.do_heatmap:
-                self.heatmap_pyr = lpyr_dec_2(width, height, self.pix_per_deg, self.device)
+                self.heatmap_pyr = lpyr_dec_heatmap(width, height, self.pix_per_deg, self.device)
 
         is_image = (N_frames==1)  # Can run faster on images
 

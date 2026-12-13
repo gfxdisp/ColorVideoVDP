@@ -255,7 +255,7 @@ class lpyr_dec():
 
 
 # Decimated Laplacian pyramid with a bit better interface - stores all bands within the object. Currently used for the heatmap
-class lpyr_dec_2(lpyr_dec):
+class lpyr_dec_heatmap(lpyr_dec):
 
     def __init__(self, W, H, ppd, device, keep_gaussian=False, padding_type='zero'):
         super().__init__(W, H, ppd, device, padding_type=padding_type)

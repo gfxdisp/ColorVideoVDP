@@ -36,7 +36,7 @@ from pycvvdp.video_writer import VideoWriter, ImageWriter
 # For debugging only
 # from gfxdisp.pfs.pfs_torch import pfs_torch
 
-from pycvvdp.lpyr_dec import lpyr_dec_2, weber_contrast_pyr, log_contrast_pyr
+from pycvvdp.lpyr_dec import lpyr_dec_heatmap, weber_contrast_pyr, log_contrast_pyr
 from pycvvdp.interp import interp1dim2
 
 import pycvvdp.utils as utils
@@ -367,7 +367,7 @@ class cvvdp(vq_metric):
                 raise RuntimeError( f"Unknown contrast {self.contrast}" )
 
             if self.do_heatmap:
-                self.heatmap_pyr = lpyr_dec_2(width, height, self.pix_per_deg, self.device, padding_type=self.spatial_padding)
+                self.heatmap_pyr = lpyr_dec_heatmap(width, height, self.pix_per_deg, self.device, padding_type=self.spatial_padding)
 
         #assert self.W == R_vid.shape[-1] and self.H == R_vid.shape[-2]
         #assert len(R_vid.shape)==5

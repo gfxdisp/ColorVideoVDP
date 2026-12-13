@@ -8,7 +8,7 @@ import logging
 #from gfxdisp.pfs.pfs_torch import pfs_torch
 
 from pycvvdp.video_writer import VideoWriter, ImageWriter
-from pycvvdp.lpyr_dec import lpyr_dec_2
+from pycvvdp.lpyr_dec import lpyr_dec_heatmap
 
 DKLd65_to_RGB = ( (0.926502308187832, 0.960842501786725, 0.940315924461593),
    (6.448879567147620, -2.074854167137361, 0.100486265553559),
@@ -164,7 +164,7 @@ class DumpChannels:
             return
 
         if not self.diff_pyr:
-            self.diff_pyr = lpyr_dec_2(width, height, pix_per_deg, band.device, padding_type=padding_type)
+            self.diff_pyr = lpyr_dec_heatmap(width, height, pix_per_deg, band.device, padding_type=padding_type)
         self.diff_pyr.set_lband(bb, band)
 
 
