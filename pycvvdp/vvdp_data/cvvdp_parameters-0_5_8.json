@@ -68,7 +68,7 @@
     "d_max": 2.5642454624176025,
     "image_int": 0.577918291091919,
     "lum_adapt_reference": true,
-    "temporal_padding": "repeat",
+    "temp_padding": "replicate",
     "spatial_padding": "symmetric",
     "old_band_peaks": true
 }
