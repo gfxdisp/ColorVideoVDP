@@ -69,7 +69,7 @@ class html_report:
 
 
     def insert_figure(self, name=None):
-        full_name, img_name = self.__get_img_name(name, ".png")
+        full_name, img_name = self.__get_img_name(name, "png")
         matplotlib.pyplot.savefig(full_name)
         self.println( "<img src='{img}'/>".format( img=img_name ) )
 
@@ -88,9 +88,9 @@ class html_report:
         if not mousedown_image is None:
             id_name = os.path.splitext(img_name)[0]
             if type(mousedown_image) is str:
-                md_image_name = mousedown_image
+                md_img_name = mousedown_image
             else:
-                md_name = name + "_md"
+                md_name = id_name + "_md"
                 md_img_name = self.__save_image(mousedown_image, md_name, extension )
 
             extra_tags='name="{id}" unselectable="on" onDragStart="return false;" onMouseDown=\'if(detectLeftButton(event)){{document.{id}.src="{md_image}";return true;}}\' onMouseUp=\'document.{id}.src="{image}";return true;\' '.format(id=id_name, md_image=md_img_name, image=img_name)
@@ -102,7 +102,7 @@ class html_report:
 
     def beg_table(self, id_tag=None, class_tag=None):
         self.print("<table")
-        if id:
+        if id_tag:
             self.print(" id={id}".format(id=id_tag))
         if class_tag:
             self.print(" class={}".format(class_tag))

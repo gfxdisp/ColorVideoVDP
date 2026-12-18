@@ -4,23 +4,14 @@ import numpy as np
 import json
 import torch.nn.functional as Func
 import math
-from functools import cache
 import logging
 import sys
 import re
 
-from pycvvdp.interp import interp1q
 from pycvvdp.vq_exception import vq_exception
 #from PIL import Image
 
 from pycvvdp.third_party.loadmat import loadmat
-
-def torch_gpu_mem_info():
-    # t = torch.cuda.get_device_properties(0).total_memory
-    c = torch.cuda.memory_cached(0)
-    a = torch.cuda.memory_allocated(0)
-    # f = c-a  # free inside cache
-    print("GPU mem used: %d M (cache %d M)" % (a/(1024*1024), c/(1024*1024)))
 
 def json2dict(file):
     data = None
@@ -84,25 +75,6 @@ def load_mat_tensor(filepath, data_label, device):
         else:
             print("Cannot find key %s, valid keys are %s" % (data_label, v.keys()))
             return None
-
-
-# args are indexed at 0
-def fovdots_load_ref(content_id, device, data_res="full"):
-    if data_res != "full":
-        print("Note: Using data resolution %s" % (data_res))
-    hwd_tensor = load_mat_tensor("D:\\work\\st_fov_metric\\data_vid_%s\\content_%d_ref.mat" % (data_res, content_id+1), "I_vid", device)
-    dhw_tensor = hwd_tensor.permute(2,0,1)
-    ncdhw_tensor = torch.unsqueeze(torch.unsqueeze(dhw_tensor, 0), 0)
-    return ncdhw_tensor
-
-# args are indexed at 0
-def fovdots_load_condition(content_id, condition_id, device, data_res="full"):
-    if data_res != "full":
-        print("Note: Using data resolution %s" % (data_res))
-    hwd_tensor = load_mat_tensor("D:\\work\\st_fov_metric\\data_vid_%s\\content_%d_condition_%d.mat" % (data_res, content_id+1, condition_id+1), "I_vid", device)
-    dhw_tensor = hwd_tensor.permute(2,0,1)
-    ncdhw_tensor = torch.unsqueeze(torch.unsqueeze(dhw_tensor, 0), 0)
-    return ncdhw_tensor
 
 
 class ImGaussFilt():
@@ -220,22 +192,12 @@ class PU():
         V = self.p[6]*(((self.p[0] + self.p[1]*Y_p)/(1 + self.p[2]*Y_p))**self.p[4] - self.p[5])
         return V
 
-    @cache
-    def _get_encode_lut(self, device):
-        Y_lut = torch.linspace(math.log10(self.L_min), math.log10(self.L_max), 2048, device=device)
-        V_lut = self._encode_direct(10**Y_lut)
-        return (Y_lut, V_lut)
-
     def encode(self, Y):
         '''
         Convert from linear (optical) values Y to encoded (electronic) values V
         '''
-        if True or Y.numel()<100: # Interpolation seems slower than directly computing the values
-            V = self._encode_direct(Y)
-        else:
-            (Y_lut, V_lut) = self._get_encode_lut(Y.device)
-            V = interp1q( Y_lut, V_lut, torch.log10(Y.clamp(self.L_min, self.L_max)) )
-        return V
+        # A look-up table with interpolation was tested, but it was slower than computing the values directly
+        return self._encode_direct(Y)
 
     def decode(self, V):
         '''

@@ -4,7 +4,7 @@ from pycvvdp.display_model import vvdp_display_photometry
 from pycvvdp.video_source import video_source_array
 from pycvvdp.vq_exception import vq_exception
 
-# A base class for the video quality metrtics
+# A base class for the video quality metrics
 
 class vq_metric:
 
@@ -18,22 +18,19 @@ class vq_metric:
         F - frame
         H - height
         W - width
-        Examples: "HW" - gray-scale image (column-major pixel order); "HWC" - color image; "FCHW" - color video
+        Examples: "HW" - gray-scale image (row-major pixel order); "HWC" - color image; "FCHW" - color video
         The default order is "BCFHW". The processing can be a bit faster if data is provided in that order.
-    frame_padding - the metric requires at least 250ms of video for temporal processing. Because no previous frames exist in the
-        first 250ms of video, the metric must pad those first frames. This options specifies the type of padding to use:
-          'replicate' - replicate the first frame
-          'circular'  - tile the video in the front, so that the last frame is used for frame 0.
-          'pingpong'  - the video frames are mirrored so that frames -1, -2, ... correspond to frames 0, 1, ...
+    frame_padding - deprecated and ignored. Kept only for backward compatibility. Metrics that need temporal padding
+        (e.g. cvvdp) set its type with the `temp_padding` argument of their constructor.
     '''
-    def predict(self, test_cont, reference_cont, dim_order="BCFHW", frames_per_second=0, frame_padding="replicate"):
+    def predict(self, test_cont, reference_cont, dim_order="BCFHW", frames_per_second=0, frame_padding=None):
 
         test_vs = video_source_array( test_cont, reference_cont, frames_per_second, dim_order=dim_order, display_photometry=self.display_photometry )
 
-        return self.predict_video_source(test_vs, frame_padding=frame_padding)
+        return self.predict_video_source(test_vs)
 
     '''
-    The same as `predict` but takes as input fvvdp_video_source_* object instead of Numpy/Pytorch arrays.
+    The same as `predict` but takes as input video_source_* object instead of Numpy/Pytorch arrays.
     '''
     @abc.abstractmethod
     def predict_video_source(self, vid_source, frame_padding="replicate"):
@@ -67,7 +64,7 @@ class vq_metric:
 
 
     '''
-    Set the base name and path for any extra debuging info or outputs that a metric may produce.
+    Set the base name and path for any extra debugging info or outputs that a metric may produce.
     '''
     def set_base_fname( self, base_fname ):
         self.base_fname = base_fname

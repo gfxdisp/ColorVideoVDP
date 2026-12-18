@@ -41,6 +41,14 @@ classdef cvvdp
                 options.config_paths {mustBeText} = ''
             end
             
+            % The arguments below are inserted into a shell command. Reject the characters that could break
+            % the command (or inject another command).
+            cvvdp.check_shell_arg( display, 'display' );
+            cvvdp.check_shell_arg( options.config_paths, 'config_paths' );
+            cvvdp.check_shell_arg( obj.conda_env, 'conda_env' );
+            cvvdp.check_shell_arg( obj.device, 'device' );
+            cvvdp.check_shell_arg( tempdir(), 'tempdir()' );
+
             if isa( img_test, 'double' )
                 img_test = single(img_test);
             end
@@ -92,6 +100,9 @@ classdef cvvdp
 
             [status, cmdout] = system( cmd );
             if status ~= 0
+                % Remove the temporary files before reporting the error
+                delete( test_file );
+                delete( ref_file );
                 error( 'cvvdp: Something went wrong:\n %s\n', cmdout )
             else
                 if options.verbose
@@ -130,6 +141,15 @@ classdef cvvdp
             delete( test_file );
             delete( ref_file );           
 
+        end
+    end
+
+    methods (Static, Access = private)
+        function check_shell_arg( val, name )
+            % Throw an error if the argument contains characters that are unsafe in a shell command
+            if ~isempty( val ) && any( ismember( char(val), '''"`$;&|<>' ) )
+                error( 'cvvdp: The argument "%s" must not contain any of the characters: '' " ` $ ; & | < >', name );
+            end
         end
     end
 end

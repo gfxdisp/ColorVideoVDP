@@ -16,13 +16,13 @@ try:
     from matplotlib import ticker
     from matplotlib.colors import Normalize
     has_matplotlib = True
-except:
+except ImportError:
     has_matplotlib = False
 
 try:
     from pynvml import nvmlInit, nvmlDeviceGetHandleByIndex, nvmlDeviceGetMemoryInfo
     has_nvml = True
-except:
+except ImportError:
     has_nvml = False
 
 from pycvvdp.visualize_diff_map import visualize_diff_map
@@ -157,7 +157,7 @@ class cvvdp(vq_metric):
             else:
                 self.device = torch.device('cpu')
         else:
-            self.device = device
+            self.device = torch.device(device) # also accepts strings, such as 'cuda'
 
         self.set_display_model(display_name, display_photometry=display_photometry, display_geometry=display_geometry, config_paths=config_paths)
 
@@ -203,7 +203,7 @@ class cvvdp(vq_metric):
             self.tex_pad_size = int(tex_blur_sigma*2)
 
         self.csf = parameters['csf']
-        self.local_adapt = parameters['local_adapt'] # Local adaptation: 'simple' or or 'gpyr'
+        self.local_adapt = parameters['local_adapt'] # Local adaptation: 'simple' or 'gpyr'
         self.contrast = parameters['contrast']  # One of: 'weber_g0_ref', 'weber_g1_ref', 'weber_g1', 'log'
         self.jod_a = torch.as_tensor( parameters['jod_a'], device=self.device )
         self.jod_exp = torch.as_tensor( parameters['jod_exp'], device=self.device )
@@ -240,7 +240,7 @@ class cvvdp(vq_metric):
             self.ch_chrom_w = torch.as_tensor( parameters['ch_chrom_w'], device=self.device ) # Chromatic channels (rg, vy) weight
             self.ch_trans_w = torch.as_tensor( parameters['ch_trans_w'], device=self.device ) # Transient channel weight
         else:
-            # Depreciated - will be removed later
+            # Deprecated - will be removed later
             self.ch_weights = torch.as_tensor( parameters['ch_weights'], device=self.device ) # Per-channel weight, Y-sust, rg, vy, Y-trans
 
         self.sigma_tf = torch.as_tensor( parameters['sigma_tf'], device=self.device ) # Temporal filter params, per-channel: Y-sust, rg, vy, Y-trans
@@ -260,7 +260,7 @@ class cvvdp(vq_metric):
 
         self.csf = castleCSF(csf_version=self.csf, device=self.device, config_paths=config_paths)
 
-        # Mask to block selected channels, used in the ablation stdies [Ysust, RB, YV, Ytrans]
+        # Mask to block selected channels, used in the ablation studies [Ysust, RB, YV, Ytrans]
         self.block_channels = torch.as_tensor( parameters['block_channels'], device=self.device, dtype=torch.bool ) if 'block_channels' in parameters else None
 
         self.old_band_peaks = parameters.get( 'old_band_peaks', False )
@@ -273,14 +273,10 @@ class cvvdp(vq_metric):
         # Read relevant parameters from state_dict
         prefix = 'params.'
 
-        if torch.cuda.is_available():
-            for key, value in torch.load(ckpt)['state_dict'].items():
-                if key.startswith(prefix):
-                    setattr(self, key[len(prefix):], value.to(self.device))
-        else:
-            for key, value in torch.load(ckpt, map_location=torch.device('cpu'))['state_dict'].items():
-                if key.startswith(prefix):
-                    setattr(self, key[len(prefix):], value.to(self.device))
+        # weights_only=True: do not unpickle arbitrary objects (which could execute code)
+        for key, value in torch.load(ckpt, map_location=self.device, weights_only=True)['state_dict'].items():
+            if key.startswith(prefix):
+                setattr(self, key[len(prefix):], value.to(self.device))
 
 
     def set_display_model(self, display_name="standard_4k", display_photometry=None, display_geometry=None, config_paths=[]):
@@ -308,19 +304,19 @@ class cvvdp(vq_metric):
 
     test_cont and reference_cont can be either numpy arrays or PyTorch tensors with images or video frames.
         Depending on the display model (display_photometry), the pixel values should be either display encoded, or absolute linear.
-        The two supported datatypes are float16 and uint8.
+        The supported datatypes are float32, float16, uint16 and uint8.
     dim_order - a string with the order of dimensions of test_cont and reference_cont. The individual characters denote
         B - batch
         C - color channel
         F - frame
         H - height
         W - width
-        Examples: "HW" - gray-scale image (column-major pixel order); "HWC" - color image; "FCHW" - color video
+        Examples: "HW" - gray-scale image; "HWC" - color image; "FCHW" - color video
         The default order is "BCFHW". The processing can be a bit faster if data is provided in that order.
-    frame_padding - the metric requires at least 250ms of video for temporal processing. Because no previous frames exist in the
-        first 250ms of video, the metric must pad those first frames. This options specifies the type of padding to use:
-          'replicate' - replicate the first frame (default)
-          'symmetric'  - the video frames are mirrored so that frames -1, -2, ... correspond to frames 0, 1, ...
+    frames_per_second - the frame rate of the video, 0 for images.
+    heatmap_file - if set, the heatmap is written to this file (video or image) instead of being returned in stats['heatmap'].
+
+    The temporal padding (how the frames before the first frame are generated) is set by the `temp_padding` argument of the constructor.
     '''
     def predict(self, test_cont, reference_cont, dim_order="BCFHW", frames_per_second=0, heatmap_file=None):
 
@@ -339,7 +335,7 @@ class cvvdp(vq_metric):
 
 
     '''
-    The same as `predict` but takes as input fvvdp_video_source_* object instead of Numpy/Pytorch arrays. Video source is recommended when processing long videos as it allows frame-by-frame loading.
+    The same as `predict` but takes as input video_source_* object instead of Numpy/Pytorch arrays. Video source is recommended when processing long videos as it allows frame-by-frame loading.
     '''
     def predict_video_source(self, vid_source, heatmap_file=None ):
         # We assume the pytorch default NCDHW layout
@@ -353,7 +349,7 @@ class cvvdp(vq_metric):
         if batch_sz>1 and (self.heatmap is not None and self.heatmap!='none'):
             raise vq_exception( 'Heatmaps not supported when batches are used' )
 
-        assert batch_sz==1 or self.device.type != 'mps', "Batch mode curretly does not work correctly with MPS (most likely due to a PyTorch bug). Run on a CPU."
+        assert batch_sz==1 or self.device.type != 'mps', "Batch mode currently does not work correctly with MPS (most likely due to a PyTorch bug). Run on a CPU."
 
         # 'medium' is a bit slower than 'high' on 3090
         # torch.set_float32_matmul_precision('medium')
@@ -504,13 +500,14 @@ class cvvdp(vq_metric):
             # logging.debug( f"Memory allocated at start: {self.start_allocated/1e9} GB" )
             if hasattr( self, "sw_buf_allocated" ):
                 logging.debug( f"Memory allocated for temp. filter buffers: {self.sw_buf_allocated/1e9} GB" )
-            logging.debug( f"Max memory allocated: {torch.cuda.max_memory_allocated()/1e9} GB" )
+            if self.device.type == 'cuda':
+                logging.debug( f"Max memory allocated: {torch.cuda.max_memory_allocated(self.device)/1e9} GB" )
             # The model is:  total_mem = a + pix_cnt*(block_N_frames+filter_len-1)*b + pix_cnt*block_N_frames*c
             
         return (Q_jod.squeeze(), stats)
 
     # Get a positive index of a frame for symmetric padding
-    # If a video is too short to match the filter length, in will replicate frames back and forth in a ping-pong manner
+    # If a video is too short to match the filter length, it will replicate frames back and forth in a ping-pong manner
     def _get_symmetric_frame_index( self, frame_ind, frame_count ):
         is_even = (math.floor((abs(frame_ind)-1)/(frame_count-1)) % 2)==0
         if is_even:
@@ -563,7 +560,7 @@ class cvvdp(vq_metric):
                     fb.sw_buf[0] = torch.zeros((batch_sz,3,buf_len,height,width), device=self.device, dtype=torch.float32)  # In some cases, it should be possible to use float16
                     fb.sw_buf[1] = torch.zeros((batch_sz,3,buf_len,height,width), device=self.device, dtype=torch.float32)
 
-                    if self.debug and not hasattr( self, 'sw_buf_allocated' ):
+                    if self.debug and self.device.type == 'cuda' and not hasattr( self, 'sw_buf_allocated' ):
                         # Memory allocated after creating buffers for temporal filters
                         self.sw_buf_allocated = torch.cuda.max_memory_allocated(self.device)
 
@@ -672,7 +669,8 @@ class cvvdp(vq_metric):
 
         if self.debug:
             logging.debug( f"Available memory (PyTorch): {mem_avail_pytorch/1e9} GB")            
-            logging.debug( f"Available memory (NVML): {mem_avail_nvml/1e9} GB")
+            if mem_avail_nvml is not None:
+                logging.debug( f"Available memory (NVML): {mem_avail_nvml/1e9} GB")
             total_mem_est = a + pix_cnt*(block_N_frames+filter_len-1)*b + pix_cnt*block_N_frames*c
             logging.debug( f"Estimated memory use: {total_mem_est/1e9} GB")
 
@@ -683,7 +681,7 @@ class cvvdp(vq_metric):
         if hasattr(self, 'ch_chrom_w'):
             per_ch_w_all = torch.stack( [torch.as_tensor(1., device=self.ch_chrom_w.device), self.ch_chrom_w, self.ch_chrom_w, self.ch_trans_w] )
         else:
-            # Depreciated - will be removed later
+            # Deprecated - will be removed later
             per_ch_w_all = self.ch_weights
 
         # Weights for the channels: sustained, RG, YV, [transient]
@@ -758,7 +756,7 @@ class cvvdp(vq_metric):
                 # The sensitivity is computed assuming the adaptation to the luminance of the sustained channel of the reference image only
                 S_ref[:,cc:(cc+1),:,:,:] = self.csf.sensitivity(rho, self.omega[tch], logL_bkg[...,1:2,:,:,:], cch, self.csf_sigma) * 10.0**(self.sensitivity_correction/20.0)
             else:
-                # The sensitivity is computed assuming the adaptation to the lumiance of the sustained channel of either the test or reference image
+                # The sensitivity is computed assuming the adaptation to the luminance of the sustained channel of either the test or reference image
                 S_both = self.csf.sensitivity(rho, self.omega[tch], logL_bkg[...,0:2,:,:,:], cch, self.csf_sigma) * 10.0**(self.sensitivity_correction/20.0)
                 S_test[:,cc:(cc+1),:,:,:] = S_both[:,0:1,:,:,:]
                 S_ref[:,cc:(cc+1),:,:,:] = S_both[:,1:2,:,:,:]
@@ -1133,7 +1131,7 @@ class cvvdp(vq_metric):
 
         R = torch.empty( (4, N_omega), device=self.device )
         # Sustained channels
-        R[0:3,:] = torch.exp( -omega ** self.beta_tf[0:3].view(3,1) / self.sigma_tf[0:3].view(3,1) )  # Freqency-space response
+        R[0:3,:] = torch.exp( -omega ** self.beta_tf[0:3].view(3,1) / self.sigma_tf[0:3].view(3,1) )  # Frequency-space response
         # Transient channel
 
         omega_bands = torch.as_tensor( [0., 5.], device=self.device )
@@ -1141,7 +1139,7 @@ class cvvdp(vq_metric):
             # high-pass transient channel
             R[3:4,:] = 1-R[0:1,:]
         else:
-            R[3:4,:] = torch.exp( -(omega ** self.beta_tf[3] - omega_bands[1] ** self.beta_tf[3])**2  / self.sigma_tf[3] )  # Freqency-space response
+            R[3:4,:] = torch.exp( -(omega ** self.beta_tf[3] - omega_bands[1] ** self.beta_tf[3])**2  / self.sigma_tf[3] )  # Frequency-space response
 
         #r = torch.empty( (4, N), device=self.device )
 
@@ -1301,6 +1299,7 @@ class cvvdp(vq_metric):
         #             ax=axs[0], label="JODs")
 
         plt.savefig( fname, bbox_inches='tight' )
+        plt.close(fig) # Otherwise, the figures accumulate in memory when processing many files
 
         # fig.show()
         # plt.waitforbuttonpress()
@@ -1321,7 +1320,7 @@ class cvvdp(vq_metric):
     #     if self.contrast=="log":
     #         met_colorspace='logLMS_DKLd65'
     #     else:
-    #         met_colorspace='DKLd65' # This metric uses DKL colourspaxce with d65 whitepoint
+    #         met_colorspace='DKLd65' # This metric uses DKL colourspace with d65 whitepoint
     #     R[:,0::2, :, :, :] = vid_source.get_test_frame(0, device=self.device, colorspace=met_colorspace)
     #     R[:,1::2, :, :, :] = vid_source.get_reference_frame(0, device=self.device, colorspace=met_colorspace)
     #     B_bands, L_bkg_pyr = self.lpyr.decompose(R[0,...])
@@ -1346,7 +1345,7 @@ class cvvdp(vq_metric):
     #     if self.contrast=="log":
     #         met_colorspace='logLMS_DKLd65'
     #     else:
-    #         met_colorspace='DKLd65' # This metric uses DKL colourspaxce with d65 whitepoint
+    #         met_colorspace='DKLd65' # This metric uses DKL colourspace with d65 whitepoint
     #     R[:,0::2, :, :, :] = vid_source.get_test_frame(0, device=self.device, colorspace=met_colorspace)
     #     R[:,1::2, :, :, :] = vid_source.get_reference_frame(0, device=self.device, colorspace=met_colorspace)
 
@@ -1365,7 +1364,7 @@ class cvvdp(vq_metric):
     #     if self.contrast=="log":
     #         met_colorspace='logLMS_DKLd65'
     #     else:
-    #         met_colorspace='DKLd65' # This metric uses DKL colourspaxce with d65 whitepoint
+    #         met_colorspace='DKLd65' # This metric uses DKL colourspace with d65 whitepoint
     #     R[:,0::2, :, :, :] = vid_source.get_test_frame(0, device=self.device, colorspace=met_colorspace)
     #     R[:,1::2, :, :, :] = vid_source.get_reference_frame(0, device=self.device, colorspace=met_colorspace)
 
@@ -1377,7 +1376,7 @@ register_metric( cvvdp )
 class cvvdp_0_5_8(cvvdp):
     def __init__(self, config_paths=[], **kwargs):
         path = os.path.join(os.path.dirname(__file__), "vvdp_data", 'cvvdp_parameters-0_5_8.json' )
-        config_paths.insert(0,path)
-        super().__init__(**kwargs, config_paths=config_paths)
+        # Do not modify the list passed by the caller (or the default argument)
+        super().__init__(**kwargs, config_paths=[path] + list(config_paths))
 
 register_metric( cvvdp_0_5_8 )

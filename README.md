@@ -78,7 +78,7 @@ or, on systems with CUDA support
 pip install cvvdp[cuda]
 ```
 
-*Note:* If you skip the steps 1-4 and directly install from the pip package, ColorVideoVDP may still work, but will not use CUDA acceleration, and may be missing ffpmeg or FreeImage libraries. 
+*Note:* If you skip the steps 1-4 and directly install from the pip package, ColorVideoVDP may still work, but will not use CUDA acceleration, and may be missing ffmpeg or FreeImage libraries. 
 
 
 After installation, run `cvvdp` directly from the command line:
@@ -92,7 +92,7 @@ See [Command line interface](#command-line-interface) for further details. Color
 
 ## Examples
 
-Compare all `feris-test-*.mp4` files with the same reference `feris-ref.mp4` using a custom display model, store results in a CSV file `res.csv`:
+Compare all `ferris-test-*.mp4` files with the same reference `ferris-ref.mp4` using a custom display model, store results in a CSV file `res.csv`:
 ```bash
 cvvdp --test example_media/structure/ferris-test-*.mp4 --ref example_media/structure/ferris-ref.mp4 --config-paths=display_models_custom.json --display my_display --result res.csv
 ```
@@ -143,7 +143,7 @@ Check [examples](examples/) folder showing how to call ColorVideoVDP from Python
     - [Configuration files](#configuration-files)
     - [Display model preview](#display-model-preview)
     - [Spatial and temporal padding](#spatial-and-temporal-padding)
-    - [Interactive mode](#Interactive-mode)
+    - [Interactive mode](#interactive-mode)
     - [Python interface](#python-interface)
     - [Loss function](#loss-function)
     - [Matlab interface](#matlab-interface)
@@ -157,7 +157,7 @@ Unlike most image quality metrics, ColorVideoVDP needs physical specification of
 
 You specify the display by passing `--display` argument to `cvvdp`. Run with `--display ?` to get a list of available display models. 
 
-Note the the specification in `display_models.json` is for the display and not the image. If you select to use `standard_4k` with the resolution of 3840x2160 for your display and pass a 1920x1080 image, the metric will assume that the image occupies one quarter of that display (the central portion). If the image resolution happens to be larger than the display resolution, it will *not* be cropped and instead ColorVideoVDP will assume a larger display. If you want to enlarge (or shrink) the image to the full resolution of the display, pass `--full-screen-resize {fast_bilinear,bilinear,bicubic,lanczos}` option (for now it works with video only). 
+Note that the specification in `display_models.json` is for the display and not the image. If you select to use `standard_4k` with the resolution of 3840x2160 for your display and pass a 1920x1080 image, the metric will assume that the image occupies one quarter of that display (the central portion). If the image resolution happens to be larger than the display resolution, it will *not* be cropped and instead ColorVideoVDP will assume a larger display. If you want to enlarge (or shrink) the image to the full resolution of the display, pass `--full-screen-resize {bilinear,bicubic,nearest,area}` option (for now it works with video only). 
 
 The display model also determines the colour space and transfer function (EOTF) used for the input content. For example, when the input is an HDR video encoded using PQ EOTF,  you need to pass -d standard_hdr_pq. See [HDR content](#hdr-content) for more information. 
 
@@ -167,7 +167,7 @@ You can use this [online calculator](https://www.cl.cam.ac.uk/research/rainbow/p
 
 If you run the metric from the command line, we recommend that you create a directory with a copy of `display_models.json`, add a new display specification in that file and then add to the command line `--config-paths <path-to-dir-with-json-file> --display <name-of-display-spec>`. The format of `display_models.json` is explained [here](pycvvdp/vvdp_data/README.md).
 
-If you run the metric from Python code, the display photometry and geometry can be specified by passing `display_name` parameter to the metric. Alternatively, if you need more flexibility in specifying display geometry (size, viewing distance) and its colorimetry, you can instead pass objects of the classes `vvdp_display_geometry`, `vvdp_display_photo_gog` for most SDR displays, and `vvdp_display_photo_absolute` for HDR displays. You can also create your own subclasses of those classes for custom display specification. 
+If you run the metric from Python code, the display photometry and geometry can be specified by passing `display_name` parameter to the metric. Alternatively, if you need more flexibility in specifying display geometry (size, viewing distance) and its colorimetry, you can instead pass objects of the classes `vvdp_display_geometry`, `vvdp_display_photo_eotf` (for both SDR and HDR displays). You can also create your own subclasses of those classes for custom display specification. 
 
 ## HDR content
 
@@ -175,7 +175,7 @@ If you run the metric from Python code, the display photometry and geometry can 
 
 * HDR video files encoded using PQ (SMPTE ST 2084) or HLG EOTF functions. Pass the video files as `--test` and `--ref` arguments and specify `--display standard_hdr_pq` or `--display standard_hdr_hlg`.
 
-* OpenEXR images. The images *MUST* contain absolute linear color values (color graded values, emitted from the display). That is, if the disply peak luminance is 1000, RGB=(1000,1000,1000) corresponds to the maximum value emitted from the display. If you pass images with the maximum value of 1, the metric will assume that the images are very dark (the peak of 1 nit) and result in incorerect predictrions. You need to specify `--display standard_hdr_linear` to use correct EOTF. 
+* OpenEXR images. The images *MUST* contain absolute linear color values (color graded values, emitted from the display). That is, if the display peak luminance is 1000, RGB=(1000,1000,1000) corresponds to the maximum value emitted from the display. If you pass images with the maximum value of 1, the metric will assume that the images are very dark (the peak of 1 nit) and result in incorrect predictions. You need to specify `--display standard_hdr_linear` to use correct EOTF. 
 
 * You can also use ColorVideoVDP to evaluate tone mapping. You need to pass two displays models:
 ```bash
@@ -216,7 +216,7 @@ Add `--verbose` to check whether the metadata was correctly decoded. It is also 
 ## Reporting metric results
 
 When reporting the results of the metric, please include the string returned by the metric, such as:
-`"ColorVideoVDP v0.5.6, 75.4 [pix/deg], Lpeak=200, Lblack=0.5979 [cd/m^2], (standard_4k)"`
+`"ColorVideoVDP v0.6.0, 75.4 [pix/deg], Lpeak=200, Lblack=0.2, Lrefl=0.3979 [cd/m^2], (standard_4k)"`
 This is to ensure that you provide enough details to reproduce your results. 
 
 ## Predicted quality scores
@@ -262,12 +262,12 @@ cvvdp --test example_media/structure/ferris-test-*.mp4 --ref example_media/struc
 
 ## Visualization
 
-In addition to the single-valued quality scored in the JOD units, ColorVideoVDP can generate a heatmap (video or image) and a distogram. The heatmap is generated when `--heatmap` command argument is passed with one of the following options:
+In addition to the single-valued quality score in the JOD units, ColorVideoVDP can generate a heatmap (video or image) and a distogram. The heatmap is generated when `--heatmap` command argument is passed with one of the following options:
 * `supra-threshold` - the difference values between 0 and 3 will be mapped to blue to yellow colors (visualizes large differences)
 * `threshold` - the difference values between 0 and 1 will be mapped to green to red colors (visualizes small differences)
 * `raw` - the difference values between 0 and 10 will be mapped to 0-1 range (black to white).
 
-The `--distogram` command line argument can be followed by a floating point value. If present, it will be used as the maximum JOD degradation to use in the visualization. The default is 10.
+The `--distogram` command line argument can be followed by a floating point value. If present, it will be used as the maximum JOD degradation to use in the visualization. If omitted, the largest difference in any channel, band and frame is used.
 
 The `--dump-channels` arguments outputs intermediate stages of the ColorVideoVDP processing pipeline. Jump to timestamp 27:02 in [this Webinar](https://doi.org/10.52843/cassyni.89170n) for an explanation what the exported videos represent. The available options are `temporal`, `lpyr`, and `difference`.
 
@@ -295,14 +295,14 @@ To preview the images/video that are sent to the metric (after applying a displa
 
 This functionality is useful if you suspect that video/images are incorrectly loaded or the display model is incorrectly used. You can use a scientific image viewer, such as pfsview from [pfstools](https://pfstools.sourceforge.net/), to preview the frames.
 
-You can also alternative versions of this debug "metric":
+You can also use alternative versions of this debug "metric":
 * `--metric dm-preview-exr` - when processing video, OpenEXR frames will be written instead of a video file. 
 * `--metric dm-preview-sbs` - instead of creating two separate files, one for reference and one for test, put those in the same frame side-by-side (test on the left or top, reference on the right or bottom). 
 * `--metric dm-preview-exr-sbs` - the two above combined
 
 ## Spatial and temporal padding
 
-ColorVideoVDP sometimes need to access pixels outside the frame, or frames before the first frame. This is required for the causal temporal filters that operate on a 250 ms window, and the Laplacian filters used for spatial decomposition. The padding options specify how those missing pixels should be generated. 
+ColorVideoVDP sometimes needs to access pixels outside the frame, or frames before the first frame. This is required for the causal temporal filters that operate on a 250 ms window, and the Laplacian filters used for spatial decomposition. The padding options specify how those missing pixels should be generated. 
 
 You set **temporal padding** by passing `--temp-padding` argument to the `cvvdp` command line, or setting `temp_padding` argument of the `cvvdp` class constructor. The available options are:
 * `replicate` - repeat the first frame.
@@ -315,7 +315,7 @@ You set **spatial padding** by passing `--spatial-padding` argument to the `cvvd
 
 The `symmetric` padding is best at preserving image and motion statistics, but it comes with a consequence: the distortion that is near the frame edge (or the beginning of the video) will be duplicated and, therefore, count twice when computing quality. 
 
-The metric has been calibrated for the default values of the padding parameters. Changing padding will change the predictions and may result in a slightlt less accurate metric performance. 
+The metric has been calibrated for the default values of the padding parameters. Changing padding will change the predictions and may result in a slightly less accurate metric performance. 
 
 ## Interactive mode
 
@@ -325,13 +325,13 @@ The metric has been calibrated for the default values of the padding parameters.
 --test example_media/aliasing/ferris-bicubic-bicubic.mp4 --ref example_media/aliasing/ferris-ref.mp4 --display "standard_fhd"
 --test example_media/aliasing/ferris-bicubic-nearest.mp4 --ref example_media/aliasing/ferris-ref.mp4 --display "standard_fhd"
 ```
-You can obviously prepare a text file with those argumants and pass that file with the shell redirection `<`. The example above can be also run using wildcards:
+You can obviously prepare a text file with those arguments and pass that file with the shell redirection `<`. The example above can be also run using wildcards:
 ```bash
 cvvdp --test example_media/aliasing/ferris-*-*.mp4 --ref example_media/aliasing/ferris-ref.mp4 --display "standard_fhd"
 ```
 
 ## Python interface
-ColorVideoVDP can also be run through the Python interface by instatiating the `pycvvdp.cvvdp` class.
+ColorVideoVDP can also be run through the Python interface by instantiating the `pycvvdp.cvvdp` class.
 
 ```python
 import pycvvdp
@@ -373,9 +373,9 @@ When reporting a problem, run `cvvdp` with `--verbose` argument and paste the en
 
 If you found a way to improve ColorVideoVDP, submit your pull request. To ensure that your pull request is swiftly accepted:
 
-* Make the pull request using as the base the latest development branch (`dev_<verision>`) rather than the `main` branch.
+* Make the pull request using as the base the latest development branch (`dev_<version>`) rather than the `main` branch.
 
-* Run `tests/test_all.py` before and after introducing your changes and compare the results. 
+* Run `python -m tests.test_all` (from the repository root) before and after introducing your changes and compare the results. 
 
 # The family of VDP metrics
 
@@ -393,12 +393,17 @@ Each of the above metrics works on both standard- and high-dynamic-range content
 
 * v0.6.0 (?)
   - ColorVideoVDP v0.6.0 introduced a small change that has greatly improved metric performance when evaluating the results of tone mapping and also improved stability when ColorVideoVDP is used for optimization. Prior to v0.6.0, ColorVideoVDP used the reference image to find the background luminance for contrast sensitivity. From v0.6.0 onwards, the sensitivity is computed separately for the test and reference images. 
-  - ColorVideoVDP 0.6.0 has been retrained on 4 datasets: [XR-DAVID](https://doi.org/10.17863/CAM.108210), [UPIQ](https://doi.org/10.17863/CAM.68372), [KADID10k](https://database.mmsp-kn.de/kadid-10k-database.html) and the dataset from QoMEX 2026 Challenge [Video Quality Assessment for Asymmetric Encoded Videos](https://sites.google.com/view/qomex26-vqm-gc/home).
+  - ColorVideoVDP 0.6.0 has been retrained on 5 datasets: [XR-DAVID](https://doi.org/10.17863/CAM.108210), [UPIQ](https://doi.org/10.17863/CAM.68372), [KADID10k](https://database.mmsp-kn.de/kadid-10k-database.html), the dataset from QoMEX 2026 Challenge [Video Quality Assessment for Asymmetric Encoded Videos](https://sites.google.com/view/qomex26-vqm-gc/home) and the HDR display quality dataset from the [What is HDR?](https://doi.org/10.1145/3721238.3730629) paper.
   - `heatmap_file` passed to the `cvvdp.predict` allows to save heatmaps to video files (of infinite length) rather than store them in memory
   - Display photometry can now be specified separately for the test and reference content. This is useful when evaluating tone mapping, e.g., comparing a tone-mapped sRGB image to HDR reference
-  - The original ColorVideoVDP can be still run by passing `--metric cvvdp-0-5-6`
+  - The original ColorVideoVDP can be still run by passing `--metric cvvdp-0-5-8`
   - New examples: `ex_luminance_masking.py`, `ex_contrast_masking.py`, `ex_custom_video_source.py`, `ex_noise_concealment.py`
-  - The inference and backpropagation is be up to 40% faster thanks to various code optimisations (thanks to Ethan Chen)
+  - The inference and backpropagation is up to 40% faster thanks to various code optimisations (thanks to Ethan Chen)
+
+* v0.5.8 (?)
+  - Video frames are decoded in parallel with the metric computation (up to 2x speed-up)
+  - Fixed: symmetric padding of the Laplacian pyramid
+  - Fixed: distogram uses the same colour range for each channel
 
 * v0.5.7 (2/August/2026)
   - Bug fix: `--temp-padding=symmetric` now works with very short video files
@@ -412,7 +417,7 @@ Each of the above metrics works on both standard- and high-dynamic-range content
   - added support for 422 chroma subsampling
   - fixed support for YUV files
   - various fixes to --device=mps (on Apple Silicon), now MPS is selected by default
-  - a new testing in `tests` framework to ensure new changes do not break anything
+  - a new testing framework in `tests` to ensure new changes do not break anything
 
 * v0.5.5 (31/October/2025)
   - Fixed distograms
