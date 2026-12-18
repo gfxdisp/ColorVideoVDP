@@ -118,6 +118,7 @@ class vvdp_display_photometry:
         if 'RGB2X' in colorspaces[source_colorspace]: # luminance will not have colour space primaries
             self.rgb2xyz_list = [colorspaces[source_colorspace]['RGB2X'], colorspaces[source_colorspace]['RGB2Y'], colorspaces[source_colorspace]['RGB2Z'] ]
         self.EOTF = colorspaces[source_colorspace]['EOTF']
+        self.source_colorspace = source_colorspace
 
 
     # Transforms gamma-encoded pixel values V, which must be in the range
