@@ -129,8 +129,6 @@ class DumpChannels:
         frames = b0_sh[2]
         lpv = torch.zeros( [3, frames, height, width], device=b0.device)
 
-        # The achromatic component of white is set to 0.5 here; the bands below are additionally offset by white_dkl[0]/2,
-        # giving a background of 0.25. (Previously done in-place through a view called `gray`, which was otherwise unused.)
         white_dkl = torch.as_tensor( [0.5, 0.003775328226986, 0.010327227989383], device=b0.device )
 
         B = lpyr.get_band_count()
