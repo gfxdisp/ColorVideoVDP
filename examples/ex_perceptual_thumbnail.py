@@ -64,7 +64,7 @@ model.to(device)
 optimizer = torch.optim.Adam(model.parameters(), lr=1e-2 )
 
 # cvvdp = pycvvdp.cvvdp(display_name='standard_4k' )
-cvvdp = pycvvdp.cvvdp(display_name='standard_4k', config_paths=['../metric_configs/cvvdp_add_mutual/cvvdp_parameters.json'] )
+cvvdp = pycvvdp.cvvdp(display_name='standard_4k')
 
 loss_fn = lambda pred, y : cvvdp.loss( pred, y, dim_order="CHW")
 

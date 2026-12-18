@@ -12,11 +12,11 @@ from pycvvdp.display_model import vvdp_display_photometry
 """
 video_source_* objects are used to supply test/reference frames to ColorVideoVDP.
 Those could be coming from memory or files. The subclasses of this abstract class implement
-reading the frames and converting them to the approprtate format.
+reading the frames and converting them to the appropriate format.
 """
 class video_source:
 
-    # Return (height, width, frames) touple with the resolution and
+    # Return (height, width, frames) tuple with the resolution and
     # the length of the video clip.
     @abstractmethod
     def get_video_size(self):
@@ -86,7 +86,7 @@ class video_source_filter(video_source):
     def __init__(self, vs: video_source):
         self.vs = vs
 
-    # Return (height, width, frames) touple with the resolution and
+    # Return (height, width, frames) tuple with the resolution and
     # the length of the video clip.
     def get_video_size(self):
         return self.vs.get_video_size()
@@ -148,7 +148,7 @@ def reshuffle_dims( T: Tensor, in_dims: str, out_dims: str ) -> Tensor:
     perm = [0] * len(inter_dims)
     for kk in range(len(inter_dims)):
         ind = in_dims.find(inter_dims[kk])
-        assert ind != -1, 'Dimension "{}" missing in the target dimensions: "{}"'.format(in_dims[kk],out_dims)
+        assert ind != -1, 'Dimension "{}" missing in the target dimensions: "{}"'.format(inter_dims[kk],out_dims)
         perm[kk] = ind
     T_p = T.permute(perm)
 
@@ -211,12 +211,12 @@ class video_source_dm( video_source ):
         elif isinstance( display_photometry, vvdp_display_photometry ):
             return display_photometry
         else:
-            raise RuntimeError( "display_model must be a string or fvvdp_display_photometry subclass" )
+            raise RuntimeError( "display_model must be a string or vvdp_display_photometry subclass" )
         
 
     """
     display_photometry can be: a string with the name of the display as listed in display_models.json; 
-    an object of display_photometry class; a touple or either strings or objects, where the first element 
+    an object of display_photometry class; a tuple of either strings or objects, where the first element 
     of the tuple is used for the test content and the second for the reference content.
     config_paths - a list of paths to folders or files where display_models.json can be found.
     """
@@ -244,7 +244,7 @@ class video_source_dm( video_source ):
 """
 This video source supplies frames from either Pytorch tensors and Numpy arrays. It also applies a photometric display model.
 
-A batch of videos should be stored as a tensor or numpy array. Ideally, the tensor should have the dimensions BCFHW (batch, color, frame, height, width).If tensor is stored in another formay, you can pass the order of dimsions as "dim_order" parameter. If any dimension is missing, it will
+A batch of videos should be stored as a tensor or numpy array. Ideally, the tensor should have the dimensions BCFHW (batch, color, frame, height, width).If tensor is stored in another format, you can pass the order of dimensions as "dim_order" parameter. If any dimension is missing, it will
 be added as a singleton dimension.
 
 This class is for display-encoded (gamma-encoded) content that will be processed by a display model to produce linear  absolute luminance emitted from a display.
@@ -254,10 +254,10 @@ class video_source_array( video_source_dm ):
     # test_video, reference video - tensor with test and reference video frames. See the class description above for the explanation of dimensions of those tensors.
     # fps - frames per second. Must be 0 for images
     # dim_order - a string with the order of the dimensions. 'BCFHW' is the default.
-    # display_model - object that implements fvvdp_display_photometry
+    # display_photometry - object that implements vvdp_display_photometry
     #   class
     # color_space_name - name of the color space (see
-    #   fvvdp_data/color_spaces.json)
+    #   vvdp_data/color_spaces.json)
     def __init__( self, test_video, reference_video, fps, dim_order='BCFHW', display_photometry='sdr_4k_30', config_paths=[], ):
 
         super().__init__(display_photometry=display_photometry, config_paths=config_paths)
@@ -270,7 +270,7 @@ class video_source_array( video_source_dm ):
                 raise RuntimeError( 'Test and reference image/video tensors must be exactly the same shape' )
 
         if len(dim_order) != len(test_video.shape):
-            raise RuntimeError( 'Input tensor much have exactly as many dimensions as there are characters in the "dims" parameter' )
+            raise RuntimeError( 'Input tensor must have exactly as many dimensions as there are characters in the "dims" parameter' )
 
         with warnings.catch_warnings():
             # We sometime pass memmap arrays, which are not writeable. Ignore the warning as we do not write to the input array.
@@ -291,7 +291,7 @@ class video_source_array( video_source_dm ):
                     reference_video = reference_video.astype(np.int16)
                 reference_video = torch.as_tensor(reference_video)
 
-        # Change the order of dimension to match BFCHW - batch, frame, color, height, width
+        # Change the order of dimension to match BCFHW - batch, color, frame, height, width
         test_video = reshuffle_dims( test_video, in_dims=dim_order, out_dims="BCFHW" )
         reference_video = reshuffle_dims( reference_video, in_dims=dim_order, out_dims="BCFHW" )
 
@@ -328,7 +328,7 @@ class video_source_array( video_source_dm ):
         return self.test_video.shape[0]
 
     # Get a test video frame as a single-precision luminance map
-    # scaled in absolute inits of cd/m^2. 'frame' is the frame index,
+    # scaled in absolute units of cd/m^2. 'frame' is the frame index,
     # starting from 0. If use_gpu==true, the function should return a
     # gpuArray.
 
@@ -365,88 +365,3 @@ class video_source_array( video_source_dm ):
         I = self.apply_dm_and_color_transform(frame, colorspace, is_test)
         
         return I
-
-
-class video_source_packed_array( video_source_dm ):
-    def __init__(self, test_video, reference_video, fps, display_photometry='sdr_4k_30', config_paths=[], yuv=True, resize_mode='bilinear'):
-        super().__init__(display_photometry, config_paths)
-
-        self.fps = fps
-        self.is_video = fps > 0
-        self.test_video = test_video
-        self.reference_video = reference_video
-        self.yuv = yuv
-        self.resize_mode = resize_mode
-
-    def get_frames_per_second(self):
-        return self.fps
-
-    # Return a [height width frames] vector with the resolution and
-    # the number of frames in the video clip. [height width 1] is
-    # returned for an image.
-    def get_video_size(self):
-        n, _, _, _, _, h, w = map(int, self.test_video[:7])
-        return h, w, n
-
-    def get_test_frame(self, frame_no, device):
-        return self._get_frame(self.test_video, frame_no, device, is_test=True)
-
-    def get_reference_frame(self, frame_no, device):
-        return self._get_frame(self.reference_video, frame_no, device, is_test=False)
-
-    def _get_frame(self, from_array, idx, device, is_test):
-        n, h, w, bit_depth, chroma_ss, resize_h, resize_w = map(int, from_array[:7])
-        if self.yuv:
-            y_pixels = h*w
-            chroma_ss = str(chroma_ss)
-            uv_shape = (h//2, w//2) if chroma_ss == '420' else (h, w)
-            uv_pixels = uv_shape[0]*uv_shape[1]
-            frame_pixels = y_pixels + 2*uv_pixels
-
-            Y = from_array[7 + idx*frame_pixels                        : 7 + idx*frame_pixels + y_pixels]
-            u = from_array[7 + idx*frame_pixels + y_pixels             : 7 + idx*frame_pixels + y_pixels + uv_pixels]
-            v = from_array[7 + idx*frame_pixels + y_pixels + uv_pixels : 7 + idx*frame_pixels + y_pixels + 2*uv_pixels]
-
-            Yuv_float = utils.fixed2float_upscale(Y, u, v, (h, w), uv_shape, bit_depth, chroma_ss, device)
-            if self.color_space=='bt2020nc':
-                # display-encoded (PQ) BT.2020 RGB image
-                ycbcr2rgb = torch.tensor([[1, 0, 1.47460],
-                                        [1, -0.16455, -0.57135],
-                                        [1, 1.88140, 0]], device=device)
-            else:
-                # display-encoded (sRGB) BT.709 RGB image
-                ycbcr2rgb = torch.tensor([[1, 0, 1.402],
-                                        [1, -0.344136, -0.714136],
-                                        [1, 1.772, 0]], device=device)
-            RGB = Yuv_float @ ycbcr2rgb.transpose(1, 0)
-            # Torch interpolate requires (B,C,H,W)
-            RGB = RGB.permute(2,0,1).unsqueeze(0).clip(0, 1)
-            if (resize_h != h) or (resize_w != w):
-                RGB = torch.nn.functional.interpolate(RGB,
-                                                      size=(resize_h, resize_w),
-                                                      mode=self.resize_mode)
-
-            # fvvdp required dims -> (B,C,N,H,W)
-            frame = RGB.unsqueeze(2)
-        else:
-            frame_pixels = resize_h*resize_w*3
-            if from_array.dtype == np.uint8:
-                frame = torch.tensor(from_array[7 + idx*frame_pixels : 7 + (idx+1)*frame_pixels], dtype=torch.uint8)
-                frame = frame.to(device).to(torch.float32)
-                max_value = 2**8 - 1
-            elif from_array.dtype == np.uint16:
-                frame = utils.npuint16_to_torchfp32(from_array[7 + idx*frame_pixels : 7 + (idx+1)*frame_pixels], device)
-                max_value = 2**16 - 1
-
-            # fvvdp required dims -> (B,C,N,H,W)
-            frame = frame.reshape(resize_h, resize_w, 3) / max_value
-            frame = frame.permute(2,0,1).reshape(1, -1, 1, resize_h, resize_w)
-
-        pm_idx = 0 if is_test else 1
-        L = self.dm_photometry[pm_idx].forward( frame )
-
-        if L.shape[1] == 3:
-            # Convert to grayscale
-            L = L[:,0:1,:,:,:]*self.color_to_luminance[0] + L[:,1:2,:,:,:]*self.color_to_luminance[1] + L[:,2:3,:,:,:]*self.color_to_luminance[2]
-
-        return L

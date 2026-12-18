@@ -28,6 +28,10 @@ import pycvvdp.utils as utils
 
 
 from huggingface_hub import hf_hub_download
+
+# The commit of https://huggingface.co/gfxdisp/cvvdp_ml with the model checkpoints. Pinned, so that
+# a change in the repository cannot silently change (or replace) the models. Update when releasing new models.
+HF_MODEL_REVISION = "b202a7893f6663a6a46f76f7b06c62d1235bc3ab"
 os.environ["HF_HUB_TOKEN"] = ""  # empty string disables token
 
 
@@ -132,7 +136,8 @@ class cvvdp_ml_base(cvvdp):
             for net in self.get_nets_to_load():
                 prefix = net + '.'
                 #if torch.cuda.is_available():
-                state_dict = {key[len(prefix):]: val for key, val in torch.load(ckpt_file, map_location=self.device)['state_dict'].items() if key.startswith(prefix)}
+                # weights_only=True: do not unpickle arbitrary objects (which could execute code)
+                state_dict = {key[len(prefix):]: val for key, val in torch.load(ckpt_file, map_location=self.device, weights_only=True)['state_dict'].items() if key.startswith(prefix)}
                 #else:
                 #    state_dict = {key[len(prefix):]: val for key, val in torch.load(ckpt_file, map_location=torch.device('cpu'))['state_dict'].items() if key.startswith(prefix)}
                 getattr(self, net).load_state_dict(state_dict)
@@ -207,14 +212,14 @@ class cvvdp_ml_base(cvvdp):
         if self.device.type == 'cuda' and torch.cuda.is_available() and not is_image:
             # GPU utilization is better if we process many frames, but it requires more GPU memory
             pix_cnt = width*height
-            block_N_frames = self.estimate_block_N(pix_cnt, N_frames)
+            block_N_frames = max(1, min(self.estimate_block_N(pix_cnt, self.filter_len), N_frames))
         else:
             block_N_frames = 1
 
         if self.contrast=="log":
             met_colorspace='logLMS_DKLd65'
         else:
-            met_colorspace='DKLd65' # This metric uses DKL colourspaxce with d65 whitepoint
+            met_colorspace='DKLd65' # This metric uses DKL colourspace with d65 whitepoint
 
         if self.dump_channels:
             self.dump_channels.open(vid_source.get_frames_per_second())
@@ -442,7 +447,8 @@ class cvvdp_ml_saliency(cvvdp_ml):
         # Downloads the file if not cached; returns local path to cached file
         model_path = hf_hub_download(
             repo_id="gfxdisp/cvvdp_ml",
-            filename="cvvdp_ml_saliency/cvvdp.ckpt"
+            filename="cvvdp_ml_saliency/cvvdp.ckpt",
+            revision=HF_MODEL_REVISION
         )
         met_config_paths.append(os.path.dirname(model_path))
 
@@ -589,7 +595,8 @@ class cvvdp_ml_transformer(cvvdp_ml):
         # Downloads the file if not cached; returns local path to cached file
         model_path = hf_hub_download(
             repo_id="gfxdisp/cvvdp_ml",
-            filename="cvvdp_ml_transformer/cvvdp.ckpt"
+            filename="cvvdp_ml_transformer/cvvdp.ckpt",
+            revision=HF_MODEL_REVISION
         )
         met_config_paths.append(os.path.dirname(model_path))
 

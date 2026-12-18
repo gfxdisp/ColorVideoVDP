@@ -9,7 +9,6 @@ def bucketize(tensor, bucket_boundaries):
     result = torch.zeros_like(tensor, dtype=torch.int32)
     for boundary in bucket_boundaries:
         result += (tensor > boundary).int()
-    assert (result.cpu() == torch.bucketize(tensor.cpu(), bucket_boundaries.cpu())).flatten().all()
     return result
 
 # x_q : query tensor

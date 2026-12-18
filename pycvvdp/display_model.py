@@ -6,7 +6,7 @@ import logging
 import pycvvdp.utils as utils
 from pycvvdp.vq_exception import vq_exception
 
-# I am unsure where it is comming from
+# I am unsure where it is coming from
 # XYZ_to_LMS2006 = (
 #   ( 0.185081950317403,   0.584085520715683,  -0.024070430377029 ),
 #   (-0.134437959455888,   0.405757045863316,   0.035826598616685 ),
@@ -200,7 +200,7 @@ class vvdp_display_photometry:
         return obj
 
     # Transform content from its source color space (typically display-encoded RGB) into
-    # the colorimetric values of light emmitted from the display and then into the target color
+    # the colorimetric values of light emitted from the display and then into the target color
     # space used by a metric.
     def source_2_target_colorspace(self, I_src, target_colorspace):
 
@@ -282,13 +282,13 @@ class vvdp_display_photo_eotf(vvdp_display_photometry):
     # contrast - [1000] the contrast of the display. The value 1000 means
     #          1000:1
     # source_colorspace - color space from colorspaces.json. colorspace entry includes EOTF,
-    #          but it can be overriden using EOTF parameter.
+    #          but it can be overridden using EOTF parameter.
     # EOTF - 'sRGB', 'PQ', 'linear' or a string with a numeric value, such as "2.2", for gamma 2.2.
     #        This parameter will overwrite the EOTF attribute in the JSON file with corresponding 'source_colorspace'.
     # E_ambient - [0] ambient light illuminance in lux, e.g. 600 for bright
     #         office
     # k_refl - [0.005] reflectivity of the display screen
-    # exposure - [1] exposure of the content. The colour in the linear colour space is multipled by this constant.
+    # exposure - [1] exposure of the content. The colour in the linear colour space is multiplied by this constant.
     #
     # For more details on the GOG display model, see:
     # https://www.cl.cam.ac.uk/~rkm38/pdfs/mantiuk2016perceptual_display.pdf
@@ -348,7 +348,8 @@ class vvdp_display_photo_eotf(vvdp_display_photometry):
             if self.Y_peak > 1000:
                 # The correction term "- 0.07623 * math.log10(self.E_ambient / 5)" comes from BBC Research & Development White Paper WHP 369
                 # https://downloads.bbc.co.uk/rd/pubs/whp/whp-pdf-files/WHP369.pdf
-                gamma = 1.2 + 0.42 * math.log10(self.Y_peak / 1000) - 0.07623 * math.log10(self.E_ambient / 5)
+                # E_ambient is clamped, as log10(0) is undefined (a dark room)
+                gamma = 1.2 + 0.42 * math.log10(self.Y_peak / 1000) - 0.07623 * math.log10(max(self.E_ambient, 0.001) / 5)
             if self.exposure == 1:
                 L = (self.Y_peak-Y_black)*hlg2lin(V, gamma) + Y_black + Y_refl
             else:
@@ -398,7 +399,7 @@ class vvdp_display_photo_eotf(vvdp_display_photometry):
 #                            fov_horizontal=None, fov_vertical=None, fov_diagonal=None,
 #                            diagonal_size_inches=None)
 #
-# resolution is the 2-element touple with the pixel resolution of the
+# resolution is the 2-element tuple with the pixel resolution of the
 # display: (horizontal_resolutution, vertical_resolutution)
 # distance_m - viewing distance in meters
 # distance_display_heights - viewing distance in the heights of a display
@@ -560,7 +561,7 @@ class vvdp_display_geometry:
         # eccentricity is the viewing angle from the center to the fixation point in degrees.
 
         if not self.fixed_ppd is None:
-            M = torch( (1), device=eccentricity.device )
+            M = torch.ones_like(eccentricity)
         else:
             eccentricity = torch.minimum( eccentricity, torch.tensor((89.9)) ) # To avoid singulatities
 
@@ -577,7 +578,7 @@ class vvdp_display_geometry:
 
     def print(self):
         logging.info( 'Geometric display model:' )
-        if hasattr( self, "fixed_ppd" ):
+        if self.fixed_ppd is not None:
             logging.info( '  Fixed pixels-per-degree: {}'.format(self.fixed_ppd) )
         else:
             logging.info( '  Resolution: {w} x {h} pixels'.format( w=self.resolution[0], h=self.resolution[1] ) )

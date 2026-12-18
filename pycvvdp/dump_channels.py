@@ -129,9 +129,7 @@ class DumpChannels:
         frames = b0_sh[2]
         lpv = torch.zeros( [3, frames, height, width], device=b0.device)
 
-        white_dkl = torch.as_tensor( [1, 0.003775328226986, 0.010327227989383], device=b0.device )
-        gray = white_dkl.view([3,1,1,1])
-        gray[0] /= 2
+        white_dkl = torch.as_tensor( [0.5, 0.003775328226986, 0.010327227989383], device=b0.device )
 
         B = lpyr.get_band_count()
         if self.is_image:

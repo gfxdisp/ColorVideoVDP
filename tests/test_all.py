@@ -23,8 +23,6 @@ from examples.ex_batch_of_images import batch_of_images_example
 from examples.ex_batch_of_video import batch_of_video_example
 from examples.ex_display_geometry import display_geometry_example
 
-import pycvvdp.utils as utils
-
 def current_date_yyyymmdd():
     return datetime.now().strftime("%Y_%m_%d")
 
@@ -67,14 +65,14 @@ def print_system_info( hr : html_report ):
                     for line in f:
                         if line.startswith("model name"):
                             return line.split(":")[1].strip()
-            except:
+            except Exception:
                 pass
         elif platform.system() == "Darwin":  # macOS
             try:
                 result = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], 
                                     capture_output=True, text=True, check=True)
                 return result.stdout.strip()
-            except:
+            except Exception:
                 pass
         elif platform.system() == "Windows":
             try:
@@ -83,7 +81,7 @@ def print_system_info( hr : html_report ):
                 lines = result.stdout.strip().split("\n")
                 if len(lines) > 1:
                     return lines[-1].strip()
-            except:
+            except Exception:
                 pass
         return "Unknown CPU"
 
