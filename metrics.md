@@ -1,6 +1,6 @@
 # Metrics
 
-The code can run one of the following metrics (selected with `--metrics` or `-m` argument):
+The code can run one of the following metrics (selected with `--metric` or `-m` argument):
 
 * `cvvdp`
 
@@ -10,17 +10,17 @@ The code can run one of the following metrics (selected with `--metrics` or `-m`
 
   The extended version of ColorVideoVDP with a machine-learning based regressor and a saliency model, as explained in the [ICME paper](https://www.cl.cam.ac.uk/~rkm38/pdfs/hammou2025_ICME_GC_ColorVideoVDP_ML.pdf).
 
-  This metric has been calibrated to perform well on the challenge dataset - video streaming distortions due to reduce bit-rate and resolution in both SDR and HDR content. The model was ranked the 3rd in the challenge, performing slightly worse than `cvvdp-ml-transformer`. 
+  This metric has been calibrated to perform well on the challenge dataset - video streaming distortions due to reduced bit-rate and resolution in both SDR and HDR content. The model was ranked the 3rd in the challenge, performing slightly worse than `cvvdp-ml-transformer`. 
 
-  We do not recommend using this metric for optimization as it results a highly irregular loss landscape. It may also not generalize well to new (unseen) distortions. 
+  We do not recommend using this metric for optimization as it results in a highly irregular loss landscape. It may also not generalize well to new (unseen) distortions. 
 
 * `cvvdp-ml-transformer` [experimental]
 
   The extended version of ColorVideoVDP with a transformer, as explained in the [ICME paper](https://www.cl.cam.ac.uk/~rkm38/pdfs/hammou2025_ICME_GC_ColorVideoVDP_ML.pdf)
 
-  This metric has been calibrated to perform well on the challenge dataset - video streaming distortions due to reduce bit-rate and resolution in both SDR and HDR content. The model was ranked the 2nd in the challenge.
+  This metric has been calibrated to perform well on the challenge dataset - video streaming distortions due to reduced bit-rate and resolution in both SDR and HDR content. The model was ranked the 2nd in the challenge.
 
-  We do not recommend using this metric for optimization as it results a highly irregular loss landscape. It may also not generalize well to new (unseen) distortions. 
+  We do not recommend using this metric for optimization as it results in a highly irregular loss landscape. It may also not generalize well to new (unseen) distortions. 
 
 * `psnr-rgb`
 
@@ -28,7 +28,7 @@ The code can run one of the following metrics (selected with `--metrics` or `-m`
 
 * `pu-psnr-rgb2020`
 
-  PSNR computed on the RGB colour values, transformed to BT.2020 color spaces and represented using the perceptually uniform encoding [PU21](https://github.com/gfxdisp/pu21). It differs from psnr_rgb in two aspects: it will force transformation to BT.2020 and it will always apply PU21 encoding, even on SDR images.
+  PSNR computed on the RGB colour values, transformed to the BT.2020 color space and represented using the perceptually uniform encoding [PU21](https://github.com/gfxdisp/pu21). It differs from `psnr-rgb` in two aspects: it will force transformation to BT.2020 and it will always apply PU21 encoding, even on SDR images.
 
 * `pu-psnr-y`
 

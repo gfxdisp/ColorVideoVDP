@@ -65,7 +65,7 @@ def decode_video_props( fname ):
             vprops["color_space"]="709"
             continue
 
-        if lfield=="ct2020" or lfield=="pq2020" or lfield=="hdr" or lfield=="pq" or lfield=="hlg":
+        if lfield=="bt2020" or lfield=="pq2020" or lfield=="hdr" or lfield=="pq" or lfield=="hlg":
             vprops["color_space"]="2020"
             continue
 
@@ -110,13 +110,14 @@ class YUVReader:
             self.uv_pixels = self.y_pixels
             self.uv_shape = self.y_shape
         elif vprops["chroma_ss"]=="420":
-            self.frame_bytes = self.frame_bytes*3/2
-            self.uv_pixels = int(self.y_pixels/4)
-            self.uv_shape = (int(self.y_shape[0]/2), int(self.y_shape[1]/2))
+            # Rounded up for odd resolutions
+            self.uv_shape = ((self.y_shape[0]+1)//2, (self.y_shape[1]+1)//2)
+            self.uv_pixels = self.uv_shape[0]*self.uv_shape[1]
+            self.frame_bytes = self.y_pixels + 2*self.uv_pixels
         elif vprops["chroma_ss"]=="422":
-            self.frame_bytes = self.frame_bytes*2
-            self.uv_pixels = int(self.y_pixels/2)
-            self.uv_shape = (int(self.y_shape[0]), int(self.y_shape[1]/2))
+            self.uv_shape = (self.y_shape[0], (self.y_shape[1]+1)//2)
+            self.uv_pixels = self.uv_shape[0]*self.uv_shape[1]
+            self.frame_bytes = self.y_pixels + 2*self.uv_pixels
         else:
             raise RuntimeError( f'Unsupported chroma subsampling {vprops["chroma_ss"]}' )
 
@@ -176,9 +177,9 @@ class YUVReader:
                                         [1, 1.88140, 0]], device=device)
         else:
             # display-encoded (sRGB) BT.709 RGB image
-            ycbcr2rgb = torch.tensor([[1, 0, 1.402],
-                                    [1, -0.344136, -0.714136],
-                                    [1, 1.772, 0]], device=device)
+            ycbcr2rgb = torch.tensor([[1, 0, 1.5748],
+                                    [1, -0.1873, -0.4681],
+                                    [1, 1.8556, 0]], device=device)
 
         RGB = Yuv_float @ ycbcr2rgb.transpose(1, 0)
         return RGB.clip(0, 1)
@@ -228,7 +229,8 @@ class YUVReader:
         else:
             raise RuntimeError( f'Unsupported chroma subsampling {self.chroma_ss}' )
 
-        Yuv[...,1:] = uv_upscaled.squeeze().permute(1,2,0)
+        # Crop, in case the resolution is odd
+        Yuv[...,1:] = uv_upscaled[0,:,:self.height,:self.width].permute(1,2,0)
 
         return Yuv
 
@@ -313,7 +315,7 @@ class video_source_yuv_file(video_source_dm):
             logging.debug(f"  [{vr.width}x{vr.height}]{rs_str}, colorspace: {vr.color_space}, EOTF: {self.dm_photometry.EOTF}, fps: {vr.avg_fps}, frames: {self.frames}" )
 
 
-    # Return (height, width, frames) touple with the resolution and
+    # Return (height, width, frames) tuple with the resolution and
     # the length of the video clip.
     def get_video_size(self):
         if not self.full_screen_resize is None:
@@ -326,7 +328,7 @@ class video_source_yuv_file(video_source_dm):
         return self.test_vidr.avg_fps
 
     # Get a pair of test and reference video frames as a single-precision luminance map
-    # scaled in absolute inits of cd/m^2. 'frame' is the frame index,
+    # scaled in absolute units of cd/m^2. 'frame' is the frame index,
     # starting from 0.
     def get_test_frame( self, frame, device, colorspace="Y" ) -> Tensor:
         L = self._get_frame( self.test_vidr, frame, device, colorspace )
@@ -351,7 +353,7 @@ class video_source_yuv_file(video_source_dm):
     def set_offset( self, offset:int ):
         self.offset = offset
 
-    # Depreciated
+    # Deprecated
     def get_total_frames(self):
         return self.total_frames
 

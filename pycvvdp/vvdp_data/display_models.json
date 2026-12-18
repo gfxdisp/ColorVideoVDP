@@ -55,7 +55,7 @@
       "source": "none" },
   
   "standard_hdr_linear_zoom": {
-      "name": "30-inch 4K HDR monitor, peak luminance 4000 cd/m^2, viewed under low light levels (10 lux), seen from very close to spot super-resolution artifacts", 
+      "name": "30-inch 4K HDR monitor, peak luminance 10000 cd/m^2, viewed under low light levels (10 lux), seen from very close to spot super-resolution artifacts", 
       "colorspace": "BT.709-linear",
       "resolution": [3840, 2160], 
       "viewing_distance_meters":  0.25,  
@@ -85,7 +85,7 @@
       "source": "none" },
 
   "standard_phone": {
-      "name": "A mobile phone display, ", 
+      "name": "A mobile phone display", 
       "resolution": [2400, 1080], 
       "viewing_distance_meters":  0.4,  
       "diagonal_size_inches": 6,  
@@ -106,7 +106,7 @@
     "source": "none" },
 
   "sdr_fhd_24": {
-    "name": "24-inch 4K SDR Monitor, viewed under office light levels (250 lux)", 
+    "name": "24-inch FHD SDR Monitor, viewed under office light levels (250 lux)", 
     "resolution": [1920, 1080], 
     "viewing_distance_meters":  0.6,  
     "diagonal_size_inches": 24,   
@@ -158,7 +158,7 @@
   },
 
   "iphone_14_pro_hdr": {
-    "name": "iPhone 15 Pro HDR - Horizontal",
+    "name": "iPhone 14 Pro HDR - Horizontal",
     "colorspace": "BT.2020-HLG",
     "resolution": [2532, 1170],
     "viewing_distance_inches":  20,
@@ -236,7 +236,7 @@
     "source": "https://www.eizo.com/products/coloredge/cg3146/" },
 
     "65inch_hdr_pq_4knit": {
-      "name": "65-inch 4K HDR OLED monitor, peak luminance 4000 cd/m^2, viewed under low light levels (5 lux), seen from 2 x display height",
+      "name": "65-inch 4K HDR OLED monitor, peak luminance 4000 cd/m^2, viewed under low light levels (5 lux), seen from about 2.4 x display height",
       "colorspace": "BT.2020-PQ",
       "resolution": [3840, 2160],
       "viewing_distance_meters": 1.98,
@@ -247,7 +247,7 @@
       "source": "none" },
       
     "65inch_hdr_pq_2Knit": {
-      "name": "65-inch 4K HDR OLED monitor, peak luminance 2000 cd/m^2, viewed under low light levels (5 lux), seen from 2 x display height",
+      "name": "65-inch 4K HDR OLED monitor, peak luminance 2000 cd/m^2, viewed under low light levels (5 lux), seen from about 2.4 x display height",
       "colorspace": "BT.2020-PQ",
       "resolution": [3840, 2160],
       "viewing_distance_meters": 1.98,
@@ -258,7 +258,7 @@
       "source": "none" },
       
     "65inch_hdr_pq_1Knit": {
-      "name": "65-inch 4K OLED HDR monitor, peak luminance 1000 cd/m^2, viewed under low light levels (5 lux), seen from 2 x display height",
+      "name": "65-inch 4K OLED HDR monitor, peak luminance 1000 cd/m^2, viewed under low light levels (5 lux), seen from about 2.4 x display height",
       "colorspace": "BT.2020-PQ",
       "resolution": [3840, 2160],
       "viewing_distance_meters": 1.98,

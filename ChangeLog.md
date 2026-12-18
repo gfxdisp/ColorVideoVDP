@@ -25,11 +25,11 @@
 * Added: new display models in the `display_models.json`
 * Fixed: pu_psnr_y was compared linear instead of PU21 values (thanks to jgerster0)
 * Added: MPS selected instead of CPU as default (on Apple Silicon)
-* Added: A new testing in `tests` framework to ensure new changes do not break anything
+* Added: A new testing framework in `tests` to ensure new changes do not break anything
 
 # v0.5.5 (31/10/2025)
 * Bug fix: Distogram export works again (it was broken after introducing the batch mode)
-* Fixed: A more meaningful message when a metric does not generate a histogram or heatmap but it is asked to generate such
+* Fixed: A more meaningful message when a metric does not generate a distogram or heatmap but it is asked to generate such
 * Fixed: --temp-resample accepts an optional parameter - the maximum frame rate to use for temporal resampling
 
 # v0.5.4 (24/09/2025)
@@ -38,17 +38,17 @@
 # v0.5.3 (22/09/2025)
 * Added: Batch mode for faster processing
 * Bug fix: small discrepancy in the predictions depending on how many frames are processed at once (gpu memory) (thanks to Yancheng)
-* Removed dependecy on the depreciated pynvml package
+* Removed dependency on the deprecated pynvml package
 * Minor changes to avoid warnings in Python 3.13
 
-# v0.5.1 (20/07/2025)
+# v0.5.1 (20/06/2025)
 * Fixed missing files in the PIP release
 
-# v0.5.0 (20/07/2025)
+# v0.5.0 (20/06/2025)
 * Added two new metrics: cvvdp-ml-saliency and cvvdp-ml-transformer. See [metrics.md](./metrics.md) for more info. 
 * Fixed: Heat map visualization when the test image has very small dynamic range (thanks to Yuta).
 * Fixed: More accurate color transform is used when dumping channels (thanks to Simon)
-* Added documemntation for `--dump-channels`.
+* Added documentation for `--dump-channels`.
 
 # v0.4.3 (30/05/2025)
 * Interpolation of the CSF is a bit faster now (thanks to Dongyeon)
@@ -99,7 +99,7 @@
 * Changed handling of paths to configuration files
 
 # v0.1.1 
-* Heatmaps are now saved using ffmpeg's mpeg4 codec for better comparibility across platforms
+* Heatmaps are now saved using ffmpeg's mpeg4 codec for better compatibility across platforms
 * Fixed freezing on Windows when reading long videos (due to bug in python's /dev/null implementation)
 * Added plain psnr_rgb metric, which operates on display-encoded values (or PU21-encoded if needed)
 * Updated PU-PSNR-* to use 100 nit as the peak + to computed PSNR for all pixels in the video (rather than mean PSNR over all frames).

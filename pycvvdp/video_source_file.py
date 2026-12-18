@@ -1,6 +1,5 @@
 # Classes for reading images or videos from files so that they can be passed to ColorVideoVDP frame-by-frame
 
-from asyncio.log import logger
 import os.path
 # from turtle import color
 import imageio.v2 as io
@@ -17,6 +16,8 @@ import scipy.io as sio
 
 import logging
 from pycvvdp.vq_exception import vq_exception
+
+logger = logging.getLogger(__name__)
 from pycvvdp.video_source import (
     video_source_dm, video_source_array, numpy2torch_frame, video_source, reshuffle_dims)
 from pycvvdp.video_source_yuv import video_reader_yuv
@@ -42,7 +43,7 @@ def load_image_as_array(imgfile):
     ext = os.path.splitext(imgfile)[1].lower()
     if ext == '.exr':
         if not pyexr_imported:
-            logging.error( "pyexr is needed to read OpenEXR files. Please follow the instriction in README.md to install it." )
+            logging.error( "pyexr is needed to read OpenEXR files. Please follow the instruction in README.md to install it." )
             raise vq_exception( "pyexr missing" )
         precisions = pyexr.open(imgfile).precisions
         assert precisions.count(precisions[0]) == len(precisions), 'All channels must have same precision'
@@ -52,8 +53,11 @@ def load_image_as_array(imgfile):
         lib = 'PNG-FI' if ext == '.png' else None
         try:
             img = io.imread(imgfile, format=lib)
-        except RuntimeError:
-            logging.warning('PNG-FI not found, downloading using imageio\'s script')
+        except RuntimeError as e:
+            # Download the FreeImage library only if that is what is missing (not for any other error, e.g. a corrupted file)
+            if 'freeimage' not in str(e).lower():
+                raise
+            logging.warning('The FreeImage library (needed by imageio to read 16-bit PNG files) not found. Downloading it with imageio.plugins.freeimage.download()')
             import imageio
             imageio.plugins.freeimage.download()
             img = io.imread(imgfile, format=lib)
@@ -126,7 +130,7 @@ class video_reader:
                 probe = ffmpeg.probe(vidfile, count_frames=None)
             else:
                 probe = ffmpeg.probe(vidfile)
-        except:
+        except Exception:
             raise vq_exception("ffmpeg failed to open file \"" + vidfile + "\"")
 
         # select the first video stream
@@ -276,13 +280,14 @@ class video_reader_yuv_pytorch(video_reader):
             self.uv_pixels = y_channel_pixels
             self.uv_shape = self.y_shape
         elif self.chroma_ss == "420":
-            self.frame_bytes = y_channel_pixels*3//2
-            self.uv_pixels = int(y_channel_pixels/4)
-            self.uv_shape = (int(self.y_shape[0]/2), int(self.y_shape[1]/2))
+            # Rounded up, as ffmpeg does for odd resolutions
+            self.uv_shape = ((self.y_shape[0]+1)//2, (self.y_shape[1]+1)//2)
+            self.uv_pixels = self.uv_shape[0]*self.uv_shape[1]
+            self.frame_bytes = y_channel_pixels + 2*self.uv_pixels
         elif self.chroma_ss == "422":
-            self.frame_bytes = y_channel_pixels*2
-            self.uv_pixels = int(y_channel_pixels/2)
-            self.uv_shape = (int(self.y_shape[0]), int(self.y_shape[1]/2))
+            self.uv_shape = (self.y_shape[0], (self.y_shape[1]+1)//2)
+            self.uv_pixels = self.uv_shape[0]*self.uv_shape[1]
+            self.frame_bytes = y_channel_pixels + 2*self.uv_pixels
         else:
             raise vq_exception("Unrecognized chroma subsampling.")
 
@@ -379,7 +384,8 @@ class video_reader_yuv_pytorch(video_reader):
         else:
             raise RuntimeError( f'Unknown chroma subsampling {self.chroma_ss}' )
 
-        Yuv[...,1:] = uv_upscaled.squeeze().permute(1,2,0)
+        # Crop, in case the resolution is odd
+        Yuv[...,1:] = uv_upscaled[0,:,:self.height,:self.width].permute(1,2,0)
 
         return Yuv
 
@@ -393,7 +399,7 @@ def safe_floor(x):
 
 '''
 Use ffmpeg to read video frames, one by one.
-The readers are initialized on the first frame access - this allows to pickle an object before it us used (required by Pytorch Lightning)
+The readers are initialized on the first frame access - this allows to pickle an object before it is used (required by Pytorch Lightning)
 '''
 class video_source_video_file(video_source_dm):
 
@@ -479,7 +485,7 @@ class video_source_video_file(video_source_dm):
             logging.warning( f"Video color transfer function ({self.test_vidr.color_transfer}) inconsistent with EOTF of the display model ({self.dm_photometry.EOTF})" )
 
 
-    # Return (height, width, frames) touple with the resolution and
+    # Return (height, width, frames) tuple with the resolution and
     # the length of the video clip.
     def get_video_size(self):
         self.init_readers()
@@ -494,7 +500,7 @@ class video_source_video_file(video_source_dm):
         return self.fps
 
     # Get a test (reference) video frames as a single-precision luminance map
-    # scaled in absolute inits of cd/m^2. 'frame' is the frame index,
+    # scaled in absolute units of cd/m^2. 'frame' is the frame index,
     # starting from 0.
     def get_test_frame( self, frame, device, colorspace="Y" ) -> Tensor:
         self.init_readers()
@@ -522,7 +528,7 @@ class video_source_video_file(video_source_dm):
         frame_np = vid_reader.get_frame()
 
         if frame_np is None:
-            raise vq_exception( f'Could not read frame {frame} of "{vid_reader.fname}". Try passing "--count-frames" or "-nframes".' )
+            raise vq_exception( f'Could not read frame {frame} of "{vid_reader.fname}". Try passing "--count-frames" or "--nframes".' )
 
         return self._prepare_frame(frame_np, device, vid_reader.unpack, colorspace)
 
@@ -541,9 +547,11 @@ It currently handles only constant fps video.
 '''
 class video_source_temp_resample_file(video_source_video_file):
 
-    max_fps = 166 # upsample to at most this FPS
+    max_fps = 166 # upsample to at most this FPS (the default, can be changed with the max_fps argument)
 
-    def __init__( self, test_fname, reference_fname, display_photometry='sdr_4k_30', config_paths=[], frames=-1, full_screen_resize=None, resize_resolution=None, ffmpeg_cc=False, verbose=False ):
+    def __init__( self, test_fname, reference_fname, display_photometry='sdr_4k_30', config_paths=[], frames=-1, full_screen_resize=None, resize_resolution=None, ffmpeg_cc=False, verbose=False, max_fps=None ):
+        if max_fps:
+            self.max_fps = max_fps
         super().__init__(test_fname, reference_fname, display_photometry=display_photometry, config_paths=config_paths, frames=frames, full_screen_resize=full_screen_resize,
                          resize_resolution=resize_resolution, ffmpeg_cc=ffmpeg_cc, verbose=verbose, ignore_framerate_mismatch=True)
 
@@ -552,15 +560,15 @@ class video_source_temp_resample_file(video_source_video_file):
         test_fps = self.test_vidr.avg_fps
         ref_fps = self.reference_vidr.avg_fps
 
-        if test_fps > __class__.max_fps or ref_fps > __class__.max_fps:
-            raise vq_exception( f"Maximum resample fps ({__class__.max_fps}) is smaller than the fps of the test ({test_fps}) or reference video ({ref_fps}). Increase maximum resample fps, e.g, by passing `--temp-resample {max(test_fps,ref_fps)}`")
+        if test_fps > self.max_fps or ref_fps > self.max_fps:
+            raise vq_exception( f"Maximum resample fps ({self.max_fps}) is smaller than the fps of the test ({test_fps}) or reference video ({ref_fps}). Increase maximum resample fps, e.g, by passing `--temp-resample {max(test_fps,ref_fps)}`")
 
         # First check if we can find an integer resampling rate
         if test_fps % 1 == 0 and ref_fps % 1 == 0:
             gcd = math.gcd(int(test_fps),int(ref_fps))
-            self.resample_fps = min( test_fps * ref_fps/gcd, __class__.max_fps )
+            self.resample_fps = min( test_fps * ref_fps/gcd, self.max_fps )
         else:
-            self.resample_fps = __class__.max_fps
+            self.resample_fps = self.max_fps
 
         test_frames_resampled = int( self.test_vidr.frames*self.resample_fps/test_fps )
         ref_frames_resampled = int( self.reference_vidr.frames*self.resample_fps/ref_fps )
@@ -594,7 +602,7 @@ class video_source_temp_resample_file(video_source_video_file):
 
         ce = 0 if vid_reader == self.test_vidr else 1
 
-        if self.cache_ind[ce] == frame_ind:  # if quering the same frame in the source video, return the cache entry
+        if self.cache_ind[ce] == frame_ind:  # if querying the same frame in the source video, return the cache entry
             return self.cache_frame[ce]
         else:
             self.cache_ind[ce] = frame_ind
@@ -727,7 +735,7 @@ class video_source_image_frames(video_source_dm):
 
 
 '''
-The same functionality as to fvvdp_video_source_video_file, but preloads all the frames and stores in the CPU memory - allows for random access.
+The same functionality as video_source_video_file, but preloads all the frames and stores in the CPU memory - allows for random access.
 '''
 class video_source_video_file_preload(video_source_video_file):
 
@@ -861,7 +869,7 @@ class video_source_file(video_source):
                                 ffmpeg_cc=ffmpeg_cc,
                                 verbose=verbose )
 
-    # Return (height, width, frames) touple with the resolution and
+    # Return (height, width, frames) tuple with the resolution and
     # the length of the video clip.
     def get_video_size(self):
         return self.vs.get_video_size()
@@ -871,7 +879,7 @@ class video_source_file(video_source):
         return self.vs.get_frames_per_second()
 
     # Get a pair of test and reference video frames as a single-precision luminance map
-    # scaled in absolute inits of cd/m^2. 'frame' is the frame index,
+    # scaled in absolute units of cd/m^2. 'frame' is the frame index,
     # starting from 0.
     def get_test_frame( self, frame, device, colorspace="Y" ) -> Tensor:
         return self.vs.get_test_frame( frame, device, colorspace )

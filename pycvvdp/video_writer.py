@@ -6,7 +6,7 @@ class VideoWriter:
 
     """
     fps - frames per second
-    hdr_mode - encode HDR moview
+    hdr_mode - encode HDR movie
     codec - 'vp9' (works with Chrome) or 'h265' (everything else) - currently used only in the HDR mode
     """
     def __init__(self, fname, fps=24, hdr_mode=False, codec='h265', verbose=False):
@@ -20,7 +20,7 @@ class VideoWriter:
 
 
     """
-    Write a frame stored as numpy WxHxC matric to a video file. The frame must be in the right, display-encoded colour space:
+    Write a frame stored as numpy WxHxC matrix to a video file. The frame must be in the right, display-encoded colour space:
     BT.709 + sRGB nonlinearity for SDR
     BT.2020 + PQ for HDR
     """
@@ -68,14 +68,14 @@ class VideoWriter:
 
         if self.hdr_mode:
             self.process.stdin.write(
-                (rgb * (2**16-1)).astype(np.uint16).tobytes()
+                (np.clip(rgb, 0.0, 1.0) * (2**16-1)).astype(np.uint16).tobytes()
                 )
         else:
             if rgb.dtype == np.uint8:
                 self.process.stdin.write( rgb.tobytes() )
             else:
                 self.process.stdin.write(
-                    (rgb * 255.0)
+                    (np.clip(rgb, 0.0, 1.0) * 255.0)
                     .astype(np.uint8)
                     .tobytes()
                 )
@@ -105,7 +105,7 @@ class ImageWriter:
         self.verbose = verbose
 
     """
-    Write a frame stored as numpy WxHxC matric to an image file. The frame must be in the right, display-encoded colour space:
+    Write a frame stored as numpy WxHxC matrix to an image file. The frame must be in the right, display-encoded colour space:
     BT.709 + sRGB nonlinearity for SDR
     BT.2020 + PQ for HDR
     """

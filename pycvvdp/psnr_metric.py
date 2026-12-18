@@ -25,7 +25,7 @@ class psnr_rgb(vq_metric):
         self.set_display_model( display_name=display_name, display_photometry=display_photometry, config_paths=config_paths )
 
     '''
-    The same as `predict` but takes as input fvvdp_video_source_* object instead of Numpy/Pytorch arrays.
+    The same as `predict` but takes as input video_source_* object instead of Numpy/Pytorch arrays.
     '''
     def predict_video_source(self, vid_source, frame_padding="replicate"):
 
@@ -76,7 +76,7 @@ class pu_psnr_y(vq_metric):
         self.metric_colorspace = 'Y' # color space in which the metric operates
 
     '''
-    The same as `predict` but takes as input fvvdp_video_source_* object instead of Numpy/Pytorch arrays.
+    The same as `predict` but takes as input video_source_* object instead of Numpy/Pytorch arrays.
     '''
     def predict_video_source(self, vid_source, frame_padding="replicate"):
 
@@ -112,8 +112,8 @@ register_metric( pu_psnr_y )
 
 
 class pu_psnr_rgb2020(pu_psnr_y):
-    def __init__(self, display_name="standard_4k", display_photometry=None, color_space="sRGB", device=None):
-        super().__init__(display_name=display_name, display_photometry=display_photometry, color_space=color_space, device=device)
+    def __init__(self, display_name="standard_4k", display_photometry=None, color_space="sRGB", device=None, config_paths=[]):
+        super().__init__(display_name=display_name, display_photometry=display_photometry, color_space=color_space, device=device, config_paths=config_paths)
         self.metric_colorspace = 'RGB2020'
 
     def short_name(self):

@@ -39,7 +39,7 @@ def read_args_from_file(args):
 
 def get_args():
     parser = argparse.ArgumentParser('Extract features for cvvdp calibration')
-    parser.add_argument('quality_file', help='Path to .csv file containinf quality scores.')
+    parser.add_argument('quality_file', help='Path to .csv file containing quality scores.')
     parser.add_argument('-p', '--path-prefix', default='', help='Prefix for each test and reference file')
     parser.add_argument('-s', '--split-column', default='reference', help='Select the column name for train-test split. Must correspond to an existing column. See calibration/README.md for more details.')
     parser.add_argument('-r', '--train-ratio', type=int, choices=range(100), default=80, help='Percentage of data used for training. E.g., "80" refers to a 80-20 train-test split.')
@@ -47,8 +47,8 @@ def get_args():
     parser.add_argument('--masking', default='base', choices=['base', 'mlp'], help='Per-frame masking model.')
     parser.add_argument('--pooling', default='base', choices=['base', 'lstm', 'gru'], help='Reduction method used to pool per-frame features.')
     parser.add_argument('--ckpt', default=None, help='PyTorch checkpoint to retrieve weights/parameters.')
-    parser.add_argument('-w', '--worker', default=None, type=str, help='WorkerID and the humber of workers in the format k/N, where N is the total number of workers and k=1..N.')
-    parser.add_argument('-f', '--features-suffix', default=None, help='suffix to add add to the features diretory name.')
+    parser.add_argument('-w', '--worker', default=None, type=str, help='WorkerID and the number of workers in the format k/N, where N is the total number of workers and k=1..N.')
+    parser.add_argument('-f', '--features-suffix', default=None, help='suffix to add to the features directory name.')
     parser.add_argument('-c', '--config-paths', type=str, nargs='+', default=[], help="One or more paths to configuration files or directories. The main configurations files are `display_models.json`, `color_spaces.json` and `cvvdp_parameters.json`. The file name must start as the name of the original config file.")
     parser.add_argument('-d', '--display', default=None, help='Display name to create photometric and geometric models.')
     parser.add_argument('--gpu', type=int,  default=0, help='Select which GPU to use (e.g. 0), default is GPU 0. Pass -1 to run on the CPU.')

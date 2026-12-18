@@ -2,6 +2,7 @@ import torch
 
 from pycvvdp.vq_metric import register_metric, vq_metric
 from pycvvdp.video_writer import VideoWriter
+from pycvvdp.vq_exception import vq_exception
 
 try:
     # This may fail if OpenEXR is not installed. To install,
@@ -47,6 +48,12 @@ class dm_preview(vq_metric):
         assert batch_sz==1, 'DM-preview does not work with batches'
 
         write_exr = self.output_exr or N_frames==1
+
+        if not hasattr(self, "base_fname") or not self.base_fname:
+            raise vq_exception( "dm_preview needs the base name of the output files. Call set_base_fname() before predict()." )
+
+        if write_exr and not pyexr_imported:
+            raise vq_exception( "dm_preview needs the 'pyexr' package to write OpenEXR files. Install it with 'pip install pyexr'." )
 
         if write_exr:
             colorspace = 'RGB709'

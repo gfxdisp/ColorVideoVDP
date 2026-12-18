@@ -30,7 +30,7 @@ class ssim_metric(vq_metric):
 
 
     '''
-    The same as `predict` but takes as input fvvdp_video_source_* object instead of Numpy/Pytorch arrays.
+    The same as `predict` but takes as input video_source_* object instead of Numpy/Pytorch arrays.
     '''
     def predict_video_source(self, vid_source, frame_padding="replicate"):
 

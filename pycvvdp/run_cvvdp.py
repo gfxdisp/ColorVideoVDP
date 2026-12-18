@@ -2,6 +2,7 @@
 
 import sys
 import os.path
+import csv
 import argparse
 import logging
 import glob
@@ -60,7 +61,7 @@ def np2vid(np_srgb, vidfile, fps, verbose=False):
     )
     for fid in range(N):
         process.stdin.write(
-                (np_srgb[fid,...] * 255.0)
+                (np.clip(np_srgb[fid,...], 0.0, 1.0) * 255.0)
                 .astype(np.uint8)
                 .tobytes()
         )
@@ -75,7 +76,7 @@ def np2img(np_srgb, imgfile):
         np_srgb = np.concatenate([np_srgb]*3, -1)
 
     if N>1:
-        sys.exit("Expecting an image, found video")
+        raise vq_exception("Expecting an image, found video")
 
     imageio.imwrite( imgfile, (np.clip(np_srgb,0.0,1.0)[0,...]*255.0).astype(np.uint8) )
 
@@ -101,10 +102,10 @@ def parse_args(arg_list=None):
     parser.add_argument("--count-frames", action='store_true', default=False, help="Use accurate method to count frames in a video. Slower but accurate. Use if you see frame read errors.")
     parser.add_argument("-f", "--full-screen-resize", choices=['bilinear', 'bicubic', 'nearest', 'area'], default=None, help="Both test and reference videos will be resized to match the full resolution of the display. Currently works only with videos.")
     parser.add_argument("-m", "--metric", choices=available_metrics, nargs='+', default=['cvvdp'], help='Select which metric(s) to run')
-    parser.add_argument("--temp-padding", choices=['replicate', 'symmetric', 'valid'], default='replicate', help='How to pad the video in the time domain (for the temporal filters). "replicate" - repeat the first frame. "symmetric" - mirror the first frames. "valid" - skip initial frames until buffer is fully populated (no padding artifacts).')
+    parser.add_argument("--temp-padding", choices=['replicate', 'symmetric'], default='replicate', help='How to pad the video in the time domain (for the temporal filters). "replicate" - repeat the first frame. "symmetric" - mirror the first frames.')
     parser.add_argument("--pix-per-deg", type=float, default=None, help='Overwrite display geometry and use the provided pixels per degree value.')
-    parser.add_argument("--fps", type=float, default=None, help='Frames per second. It will overwrite frame rate stores in the video file. Required when passing an array of image files.')
-    parser.add_argument("--frames", type=str, default=None, help='Range of frames specified as first:step:last, first:last, or first: (Matlab notation). Currently works only with frames provided as images.')
+    parser.add_argument("--fps", type=float, default=None, help='Frames per second. It will overwrite frame rate stored in the video file. Required when passing an array of image files.')
+    parser.add_argument("--frames", type=str, default=None, help='Range of frames specified as first:step:last, first:last, or first: (Matlab notation). Currently works only with frames provided as images. When the last frame is not given, at most frame 10000 is used.')
     parser.add_argument("--gpu-mem", type=float, default=None, help='How much GPU memory can we use in GB. Use if CUDA reports out of mem errors, or you want to run multiple instances at the same time.')
     parser.add_argument("-q", "--quiet", action='store_true', default=False, help="Do not print any information but the final JOD value. Warning message will be still printed.")
     parser.add_argument("-v", "--verbose", action='store_true', default=False, help="Print out extra information.")
@@ -198,8 +199,7 @@ def run_on_args(args):
 
     if args.heatmap:
         if not args.heatmap in heatmap_types:
-            logging.error( 'The recognized heatmap types are: "none", "raw", "threshold" and "supra-threshold"' )
-            sys.exit()
+            raise vq_exception( 'The recognized heatmap types are: "none", "raw", "threshold" and "supra-threshold"' )
 
         do_heatmap = True
     else:
@@ -222,17 +222,15 @@ def run_on_args(args):
     N_test = len(args.test)
     N_ref = len(args.ref)
 
+    # Raise vq_exception rather than exit, so that the interactive mode can continue with the next line
     if N_test==0:
-        logging.error( "No test images/videos found." )
-        sys.exit()
+        raise vq_exception( "No test images/videos found." )
 
     if N_ref==0:
-        logging.error( "No reference images/videos found." )
-        sys.exit()
+        raise vq_exception( "No reference images/videos found." )
 
     if N_test != N_ref and N_test != 1 and N_ref != 1:
-        logging.error( "Pass the same number of reference and test sources, or a single reference (to be used with all test sources), or a single test (to be used with all reference sources)." )
-        sys.exit()
+        raise vq_exception( "Pass the same number of reference and test sources, or a single reference (to be used with all test sources), or a single test (to be used with all reference sources)." )
 
     metrics = []
     display_photometry = vvdp_display_photometry.load(args.display, config_paths=args.config_paths)
@@ -289,21 +287,17 @@ def run_on_args(args):
             logging.info( 'When reporting metric results, please include the following information:' )
             logging.info( info_str )
 
+    # The results are written with the csv module, so that file names containing commas or quotes are escaped.
+    # Each row is appended (and the file closed) as soon as it is computed, so partial results are kept if a later comparison fails.
     if not args.result is None:
-        res_fh = open( args.result, "w" )
-        res_fh.write( 'test, reference' )
-        for mm in metrics:
-            res_fh.write( ', ' + mm.short_name() )
-        res_fh.write( '\n' )
-    else:
-        res_fh = None
+        with open( args.result, "w", newline='' ) as res_fh:
+            csv.writer(res_fh).writerow( ['test', 'reference'] + [mm.short_name() for mm in metrics] )
 
 
     for kk in range( max(N_test, N_ref) ): # For each test and reference pair
         test_file = args.test[min(kk,N_test-1)]
         ref_file = args.ref[min(kk,N_ref-1)]
-        if not res_fh is None:
-            res_fh.write( f"{test_file}, {ref_file}" )
+        res_row = [test_file, ref_file]
         logging.info(f"Predicting the quality of '{test_file}' compared to '{ref_file}'")
         for mm in metrics:
             preload = False
@@ -313,9 +307,8 @@ def run_on_args(args):
             with torch.no_grad():
 
                 if args.temp_resample>=0:
-                    if args.temp_resample>0:
-                        video_source_temp_resample_file.max_fps = args.temp_resample
                     vs = video_source_temp_resample_file( test_file, ref_file,
+                                                max_fps=(args.temp_resample if args.temp_resample>0 else None),
                                                 display_photometry=display_photometry,
                                                 config_paths=args.config_paths,
                                                 full_screen_resize=args.full_screen_resize,
@@ -347,14 +340,10 @@ def run_on_args(args):
                 else:
                     units_str = f" [{mm.quality_unit()}]"
                     print( "{met_name}={Q:0.4f}{units}".format(met_name=mm.short_name(), Q=Q_pred_scalar, units=units_str) )
-                if not res_fh is None:
-                    res_fh.write( f", {Q_pred_scalar}" )
+                res_row.append( Q_pred_scalar )
 
 
                 if args.features and not stats is None:
-                    if mm == 'pu-psnr':
-                        logging.warning( f'Skipping features as it is not supported by {mm}' )
-                        break
                     dest_name = os.path.join(out_dir, base + "_fmap.json")
                     logging.info("Writing feature map '" + dest_name + "' ...")
                     mm.write_features_to_json(stats, dest_name)
@@ -377,11 +366,9 @@ def run_on_args(args):
 
                 del stats
 
-        if not res_fh is None:
-            res_fh.write( "\n" )
-
-    if not res_fh is None:
-        res_fh.close()
+        if not args.result is None:
+            with open( args.result, "a", newline='' ) as res_fh:
+                csv.writer(res_fh).writerow( res_row )
 
     #     del test_vid
     #     torch.cuda.empty_cache()
@@ -389,23 +376,31 @@ def run_on_args(args):
 def main():
     args = parse_args()
 
-    try:
-        if args.interactive:
-            #print( "Running in an interactive mode" )
-            while True:
-                line = sys.stdin.readline()
-                if not line:
-                    break
+    if args.interactive:
+        #print( "Running in an interactive mode" )
+        while True:
+            line = sys.stdin.readline()
+            if not line:
+                break
 
-                #print( shlex.split(line) )
-                args = parse_args(shlex.split(line))
-                run_on_args(args)
-        else:
+            # An error in one line should not end the interactive session
+            try:
+                line_args = parse_args(shlex.split(line))
+            except SystemExit: # argparse exits on invalid arguments (it has already printed the error)
+                continue
+            try:
+                run_on_args(line_args)
+            except vq_exception as ex:
+                logging.error( str(ex) )
+                if line_args.debug:
+                    traceback.print_exc()
+    else:
+        try:
             run_on_args(args)
-    except vq_exception as ex:
-        logging.error( str(ex) )
-        if args.debug:
-            traceback.print_exc()
+        except vq_exception as ex:
+            logging.error( str(ex) )
+            if args.debug:
+                traceback.print_exc()
 
 if __name__ == '__main__':
     main()
