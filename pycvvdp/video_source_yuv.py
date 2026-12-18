@@ -3,7 +3,7 @@ import os.path
 
 import logging
 
-from pycvvdp.chroma_upsampling import upsample_chroma, resolve_chroma_420_sample_loc_type
+from pycvvdp.chroma_upsampling import upsample_chroma, resolve_chroma_420_sample_loc_type, DEFAULT_CHROMA_UPSAMPLING
 
 import torch
 from torch import Tensor
@@ -102,6 +102,7 @@ class YUVReader:
         self.color_space = vprops["color_space"]
         self.chroma_ss = vprops["chroma_ss"]
         # Raw .yuv files carry no chroma location; assume the default type (0)
+        self.chroma_upsampling = DEFAULT_CHROMA_UPSAMPLING
         self.chroma_420_sample_loc_type = resolve_chroma_420_sample_loc_type('auto')
 
         self.bit_depth = vprops["bit_depth"]
@@ -222,7 +223,7 @@ class YUVReader:
         uv = self._np_to_torchfp32(uv, device)
         uv = torch.clip(weight*uv - offset, -0.5, 0.5).reshape(1, 2, self.uv_shape[0], self.uv_shape[1])
 
-        uv_upscaled = upsample_chroma(uv, self.chroma_ss, loc_type=self.chroma_420_sample_loc_type,
+        uv_upscaled = upsample_chroma(uv, self.chroma_ss, method=self.chroma_upsampling, loc_type=self.chroma_420_sample_loc_type,
                                       out_shape=(self.height, self.width)).clamp(-0.5, 0.5)
 
         # Crop, in case the resolution is odd
@@ -242,8 +243,9 @@ This class is compatible with ffmpeg video readers - supports resizing and can b
 """
 class video_reader_yuv(YUVReader):
 
-    def __init__(self, vidfile, frames=-1, resize_fn=None, resize_height=-1, resize_width=-1, verbose=False, chroma_420_sample_loc_type='auto'):
+    def __init__(self, vidfile, frames=-1, resize_fn=None, resize_height=-1, resize_width=-1, verbose=False, chroma_upsampling=DEFAULT_CHROMA_UPSAMPLING, chroma_420_sample_loc_type='auto'):
         super().__init__(vidfile)
+        self.chroma_upsampling = chroma_upsampling
         self.chroma_420_sample_loc_type = resolve_chroma_420_sample_loc_type(chroma_420_sample_loc_type)
         self.src_width = self.width
         self.src_height = self.height

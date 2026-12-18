@@ -4,8 +4,8 @@
 Chroma upsampling (4:2:0 and 4:2:2 to 4:4:4) that is aware of the chroma
 sample location.
 
-Each axis is upsampled by 2 with a separable polyphase bilinear filter. The
-filter phases depend on where the chroma samples sit relative to the luma samples,
+Each axis is upsampled by 2 with a separable polyphase filter. The filter
+phases depend on where the chroma samples sit relative to the luma samples,
 so the upsampled chroma lines up with luma. torch.nn.functional.interpolate()
 assumes that chroma samples sit at the centre of each 2x2 luma block
 (chroma_420_sample_loc_type=1), while H.264, HEVC and MPEG-2 4:2:0 content
@@ -48,6 +48,9 @@ DEFAULT_CHROMA_420_SAMPLE_LOC_TYPE = 0
 # 4:2:2 chroma is horizontally co-sited with the even luma columns.
 CHROMA_422_HORIZONTAL_OFFSET = 0.0
 
+CHROMA_UPSAMPLING_METHODS = ['bilinear', 'bicubic', 'lanczos3']
+DEFAULT_CHROMA_UPSAMPLING = 'lanczos3'
+
 
 def resolve_chroma_420_sample_loc_type(loc_type, stream_location=None):
     """
@@ -70,14 +73,36 @@ def resolve_chroma_420_sample_loc_type(loc_type, stream_location=None):
     return t
 
 
-def _bilinear(t):
-    return max(0.0, 1.0 - abs(t))
+def _sinc(x):
+    return 1.0 if x == 0 else math.sin(math.pi*x)/(math.pi*x)
+
+
+def _kernel(method):
+    """Return (kernel function, radius) for an interpolation method."""
+    if method == 'bilinear':
+        return (lambda t: max(0.0, 1.0-abs(t))), 1
+    elif method == 'bicubic':
+        # Catmull-Rom (Keys, a=-0.5): interpolating and reproduces
+        # quadratics exactly.
+        a = -0.5
+        def cubic(t):
+            t = abs(t)
+            if t <= 1:
+                return (a+2)*t**3 - (a+3)*t**2 + 1
+            elif t < 2:
+                return a*t**3 - 5*a*t**2 + 8*a*t - 4*a
+            return 0.0
+        return cubic, 2
+    elif method == 'lanczos3':
+        return (lambda t: _sinc(t)*_sinc(t/3) if abs(t) < 3 else 0.0), 3
+    raise ValueError(f'Unknown chroma upsampling method "{method}". '
+                     f'Use one of: {", ".join(CHROMA_UPSAMPLING_METHODS)}')
 
 
 _filter_cache = {}
 
 
-def _polyphase_filters(offset):
+def _polyphase_filters(method, offset):
     """
     Build the two filter phases for 2x upsampling along one axis.
 
@@ -88,10 +113,11 @@ def _polyphase_filters(offset):
     (i, weight) pairs with non-zero weights. Output luma sample 2*k + q is
     sum_i weight * chroma[k + i - pad_before].
     """
-    if offset in _filter_cache:
-        return _filter_cache[offset]
+    key = (method, offset)
+    if key in _filter_cache:
+        return _filter_cache[key]
 
-    kernel, radius = _bilinear, 1
+    kernel, radius = _kernel(method)
     # Luma position x = 2*k + q is at chroma coordinate k + (q - offset)/2
     phase_pos = [(q - offset)/2 for q in range(2)]
     n_min = math.floor(min(phase_pos)) - radius + 1
@@ -103,13 +129,13 @@ def _polyphase_filters(offset):
         phases.append([(i, wi/total) for i, wi in enumerate(w) if abs(wi) > 1e-9])
 
     result = (phases, -n_min, n_max)
-    _filter_cache[offset] = result
+    _filter_cache[key] = result
     return result
 
 
-def _upsample_axis(x, offset, dim):
+def _upsample_axis(x, method, offset, dim):
     # x[..., H, W]; dim=-1 upsamples the width, dim=-2 the height
-    phases, pad_before, pad_after = _polyphase_filters(offset)
+    phases, pad_before, pad_after = _polyphase_filters(method, offset)
     pad = (pad_before, pad_after, 0, 0) if dim == -1 else (0, 0, pad_before, pad_after)
     x_p = torch.nn.functional.pad(x, pad, mode='replicate')
     n = x.shape[dim]
@@ -127,12 +153,13 @@ def _upsample_axis(x, offset, dim):
     return y.reshape(shape)
 
 
-def upsample_chroma(uv, chroma_ss, loc_type=DEFAULT_CHROMA_420_SAMPLE_LOC_TYPE, out_shape=None):
+def upsample_chroma(uv, chroma_ss, method=DEFAULT_CHROMA_UPSAMPLING, loc_type=DEFAULT_CHROMA_420_SAMPLE_LOC_TYPE, out_shape=None):
     """
     Upsample chroma planes to the luma resolution.
 
     uv - tensor [B, C, h, w] with the chroma planes (e.g. C=2 for Cb, Cr)
     chroma_ss - '420', '422' or '444'
+    method - 'bilinear', 'bicubic' or 'lanczos3'
     loc_type - chroma_420_sample_loc_type, 0-5 (not 'auto'; see
         resolve_chroma_420_sample_loc_type()). Ignored for 4:2:2, which is
         always co-sited with the even luma columns.
@@ -147,10 +174,10 @@ def upsample_chroma(uv, chroma_ss, loc_type=DEFAULT_CHROMA_420_SAMPLE_LOC_TYPE, 
     x = uv
     if chroma_ss == '420':
         h_offset, v_offset = CHROMA_420_SAMPLE_LOC_TYPES[resolve_chroma_420_sample_loc_type(loc_type)]
-        x = _upsample_axis(x, h_offset, dim=-1)
-        x = _upsample_axis(x, v_offset, dim=-2)
+        x = _upsample_axis(x, method, h_offset, dim=-1)
+        x = _upsample_axis(x, method, v_offset, dim=-2)
     elif chroma_ss == '422':
-        x = _upsample_axis(x, CHROMA_422_HORIZONTAL_OFFSET, dim=-1)
+        x = _upsample_axis(x, method, CHROMA_422_HORIZONTAL_OFFSET, dim=-1)
     else:
         raise RuntimeError(f'Unknown chroma subsampling {chroma_ss}')
 
