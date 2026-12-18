@@ -3,6 +3,8 @@ import os.path
 
 import logging
 
+from pycvvdp.chroma_upsampling import upsample_chroma, resolve_chroma_420_sample_loc_type
+
 import torch
 from torch import Tensor
 import numpy as np
@@ -99,6 +101,8 @@ class YUVReader:
         self.avg_fps = vprops["fps"]
         self.color_space = vprops["color_space"]
         self.chroma_ss = vprops["chroma_ss"]
+        # Raw .yuv files carry no chroma location; assume the default type (0)
+        self.chroma_420_sample_loc_type = resolve_chroma_420_sample_loc_type('auto')
 
         self.bit_depth = vprops["bit_depth"]
         self.frame_bytes = int(self.width*self.height)
@@ -218,16 +222,8 @@ class YUVReader:
         uv = self._np_to_torchfp32(uv, device)
         uv = torch.clip(weight*uv - offset, -0.5, 0.5).reshape(1, 2, self.uv_shape[0], self.uv_shape[1])
 
-        if self.chroma_ss=="420":
-            # TODO: Replace with a proper filter.
-            uv_upscaled = torch.nn.functional.interpolate(uv, scale_factor=2, mode='bilinear')
-        elif self.chroma_ss=="422":
-            # TODO: Replace with a proper filter.
-            uv_upscaled = torch.nn.functional.interpolate(uv, scale_factor=(1, 2), mode='bilinear')
-        elif self.chroma_ss=="444":
-            uv_upscaled = uv
-        else:
-            raise RuntimeError( f'Unsupported chroma subsampling {self.chroma_ss}' )
+        uv_upscaled = upsample_chroma(uv, self.chroma_ss, loc_type=self.chroma_420_sample_loc_type,
+                                      out_shape=(self.height, self.width)).clamp(-0.5, 0.5)
 
         # Crop, in case the resolution is odd
         Yuv[...,1:] = uv_upscaled[0,:,:self.height,:self.width].permute(1,2,0)
@@ -246,8 +242,9 @@ This class is compatible with ffmpeg video readers - supports resizing and can b
 """
 class video_reader_yuv(YUVReader):
 
-    def __init__(self, vidfile, frames=-1, resize_fn=None, resize_height=-1, resize_width=-1, verbose=False):
+    def __init__(self, vidfile, frames=-1, resize_fn=None, resize_height=-1, resize_width=-1, verbose=False, chroma_420_sample_loc_type='auto'):
         super().__init__(vidfile)
+        self.chroma_420_sample_loc_type = resolve_chroma_420_sample_loc_type(chroma_420_sample_loc_type)
         self.src_width = self.width
         self.src_height = self.height
         self.in_pix_fmt = 'yuv' + self.chroma_ss + 'p'

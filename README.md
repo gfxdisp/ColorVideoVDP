@@ -196,6 +196,10 @@ Both test and reference files must be YUV; RAW files cannot be mixed with regula
 
 Add `--verbose` to check whether the metadata was correctly decoded. It is also worth running with `--metric dm-preview` to check that the files are correctly decoded. 
 
+## Chroma upsampling
+
+4:2:0 and 4:2:2 video (both regular video files and .yuv files) is upsampled to 4:4:4 with bilinear interpolation. The filter phases follow the location of the 4:2:0 chroma samples, given as `chroma_420_sample_loc_type` (H.273 / ISO/IEC 23091-2 Subclause 8.7, values 0-5). By default (`--chroma-420-sample-loc-type auto`), the type is taken from the video stream (`chroma_location` in ffprobe); when the stream does not specify it, and for .yuv files, the H.264/HEVC default 0 is assumed (chroma horizontally co-sited with the even luma columns, vertically halfway between rows). Pass `--chroma-420-sample-loc-type 1` for JPEG/MPEG-1 style (centred) content, or any type from 0 to 5. There is no 4:2:2 equivalent: 4:2:2 chroma is always treated as co-sited with the even luma columns (BT.601/709/2020). The option is ignored with `--ffmpeg-cc`. Versions before 0.5.8 assumed centred chroma, which shifted the chroma of type-0 content by half a pixel; pass `--chroma-420-sample-loc-type 1` to reproduce that behaviour for 4:2:0 video. 
+
 ## Reporting metric results
 
 When reporting the results of the metric, please include the string returned by the metric, such as:
