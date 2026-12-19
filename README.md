@@ -337,6 +337,10 @@ When reporting a problem, run `cvvdp` with `--verbose` argument and paste the en
 
 # Release notes
 
+* v0.5.8 (12/December/2026)
+  - Multiple bug fixes: bug in symmetric padding of the Laplacian pyramid; corrected colour scaling of the distogram; and multiple fixes for the corner cases found with Claude.
+  - Improved performance: memory copy is now reduced and video frames a pre-fetches in a separate process for faster loading (1.2-2x speed-up)
+
 * v0.5.7 (2/August/2026)
   - Bug fix: `--temp-padding=symmetric` now works with very short video files
   - `--temp-padding=replicate` is used as the default
