@@ -8,12 +8,18 @@
 * Fixed: the number of pyramid levels is set to stop at 0.2 cpd (excluding the base band)
 * Added: added spatial padding options
 
-# v0.5.8 (?)
+# v0.5.8 (19/12/2026)
 * Fixed: bug in the symmetric padding of the Laplacian pyramid
 * Fixed: distogram now uses the same colour range for each channel
 * Fixed: the context image in heatmap is tone-mapped per-frame rather than a block of frames (otherwise the results depend on the block size)
-* Added: Pre-fetching when loading video - the metric and video decoding runs in parallel (up to 2x speed-up)
-* Fixed: Reduced the amount of memory-copy (substantial speed-up)
+* Added: pre-fetching when loading video - the metric and video decoding runs in parallel (up to 2x speed-up)
+* Fixed: reduced the amount of memory-copy (substantial speed-up)
+* Fixed: error reported when test and reference video frame do not match in resolution
+* Fixed: Claude fixed multiple typos and inconsistencies in the code and the documentation
+* Fixed: several minor bugs fixed in Claude code review
+* Fixed: a few minor security gaps fixed by claude
+* Fixed: reading `.mat` files (used by the Matlab wrapper) failed with NumPy 2.5 or newer ("only 0-dimensional arrays can be converted to Python scalars")
+* Added: `--version` argument
 
 # v0.5.7 (2/08/2026)
 * Fixed: `--temp-padding=symmetric` now works with very short videos (when the number of frames in the stream is smaller than the temporal filter length)

@@ -426,9 +426,7 @@ class video_source_video_file(video_source_dm):
 
         super().__init__(display_photometry=display_photometry, config_paths=config_paths)
 
-        # Resolutions may be different here because upscaling may happen on the GPU
-        # if self.test_vidr.height != self.reference_vidr.height or self.test_vidr.width != self.reference_vidr.width:
-        #     raise RuntimeError( f'Test and reference video sequences must have the same resolutions. Found: test {self.test_vidr.width}x{self.test_vidr.height}, reference {self.reference_vidr.width}x{self.reference_vidr.height}' )
+        # The readers are created lazily, so the check for matching resolutions is done in init_readers()
 
         # self.last_test_frame = None
         # self.last_reference_frame = None
@@ -477,14 +475,16 @@ class video_source_video_file(video_source_dm):
             #     else:
             #         color_space_name="sRGB"
 
+            # Check whether the dimensions of test and reference video matches. If not, raise an exception.
+            # With full-screen resize, both videos are resized to the same resolution, so they can differ.
+            if not self.full_screen_resize and (self.test_vidr.src_width != self.reference_vidr.src_width or self.test_vidr.src_height != self.reference_vidr.src_height):
+                raise vq_exception( f"Test and reference videos have different resolutions: test is {self.test_vidr.src_width}x{self.test_vidr.src_height}, reference is {self.reference_vidr.src_width}x{self.reference_vidr.src_height}. Pass `--full-screen-resize` to resize both videos to the resolution of the display." )
+
             if not self.ignore_framerate_mismatch and self.test_vidr.avg_fps != self.reference_vidr.avg_fps:
                 raise vq_exception(f"Test and reference videos have different frame rates: test is {self.test_vidr.avg_fps} fps, reference is {self.reference_vidr.avg_fps} fps. Pass `--temp-resample` to resample to a common frame rate." )
 
-
-
-        if self.test_vidr.color_transfer=="smpte2084" and self.dm_photometry[0].EOTF!="PQ" and not self.tf_warning:
-            logging.warning( f"Video color transfer function ({self.test_vidr.color_transfer}) inconsistent with EOTF of the display model ({self.dm_photometry[0].EOTF})" )
-            self.tf_warning = True
+            if self.test_vidr.color_transfer=="smpte2084" and self.dm_photometry.EOTF!="PQ":
+                logging.warning( f"Video color transfer function ({self.test_vidr.color_transfer}) inconsistent with EOTF of the display model ({self.dm_photometry.EOTF})" )
 
 
     # Return (height, width, frames) tuple with the resolution and
@@ -800,7 +800,8 @@ class video_source_matlab( video_source_array ):
         ref_mat = sio.loadmat(reference_fname)
 
         if fps is None:
-            fps = 30 if not 'fps' in test_mat.keys() else float(test_mat['fps'])
+            # loadmat returns MATLAB scalars as 1x1 arrays. NumPy>=2.5 cannot convert them with float(), hence .item()
+            fps = 30 if not 'fps' in test_mat.keys() else float(np.asarray(test_mat['fps']).item())
 
         test_cnt = self.get_content(test_mat)
         ref_cnt = self.get_content(ref_mat)

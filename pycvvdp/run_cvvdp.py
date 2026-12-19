@@ -83,6 +83,12 @@ def np2img(np_srgb, imgfile):
 # -----------------------------------
 # Command-line Arguments
 # -----------------------------------
+
+# The version of the metric, as stored in the default parameter file (not affected by --config-paths)
+def get_version():
+    param_file = os.path.join(os.path.dirname(__file__), "vvdp_data", "cvvdp_parameters.json")
+    return utils.json2dict(param_file)["version"]
+
 def parse_args(arg_list=None):
 
     available_metrics = [mm.replace('_', '-') for mm in vq_metric_dict.keys()] # Use dash in metric names
@@ -115,6 +121,8 @@ def parse_args(arg_list=None):
     parser.add_argument("--temp-resample", type=float, nargs="?", default=-1, const=0, help="Resample test and reference video to a common frame rate. Allows to compare videos of different frame rates. An optional argument - the maximum frame rate used when resampling.")
     parser.add_argument("-i", "--interactive", action='store_true', default=False, help="Run in an interactive mode, in which command line arguments are provided to the standard input, line by line. Saves on start-up time when running a large number of comparisons.")
     parser.add_argument("--dump-channels", nargs='+', choices=['temporal', 'lpyr', 'difference'], default=None, help="Output video/images with intermediate processing stages (for debugging and visualization).")
+    parser.add_argument("--version", action='version', version=f"ColorVideoVDP v{get_version()}", help="Print the version of ColorVideoVDP and exit.")
+
     if arg_list is not None:
         args = parser.parse_args(arg_list)
     else:

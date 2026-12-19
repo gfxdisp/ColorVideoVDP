@@ -8,7 +8,6 @@ import math
 
 from pycvvdp.vq_exception import vq_exception
 
-
 def ceildiv(a, b):
     return -(-a // b)
 

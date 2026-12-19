@@ -40,7 +40,7 @@ More details can be found in [metrics.md](/metrics.md).
 ## PyTorch quickstart
 1. Start by installing [anaconda](https://docs.anaconda.com/anaconda/install/index.html) or [miniconda](https://docs.conda.io/en/latest/miniconda.html). Then, create a new environment for ColorVideoVDP and activate it:
 ```bash
-conda create -n cvvdp python=3.12
+conda create -n cvvdp python=3.14
 conda activate cvvdp
 ```
 
@@ -400,10 +400,9 @@ Each of the above metrics works on both standard- and high-dynamic-range content
   - New examples: `ex_luminance_masking.py`, `ex_contrast_masking.py`, `ex_custom_video_source.py`, `ex_noise_concealment.py`
   - The inference and backpropagation is up to 40% faster thanks to various code optimisations (thanks to Ethan Chen)
 
-* v0.5.8 (?)
-  - Video frames are decoded in parallel with the metric computation (up to 2x speed-up)
-  - Fixed: symmetric padding of the Laplacian pyramid
-  - Fixed: distogram uses the same colour range for each channel
+* v0.5.8 (12/December/2026)
+  - Multiple bug fixes: bug in symmetric padding of the Laplacian pyramid; corrected colour scaling of the distogram; and multiple fixes for the corner cases found with Claude.
+  - Improved performance: memory copy is now reduced and video frames are pre-fetched in a separate thread for faster loading (1.2-2x speed-up)
 
 * v0.5.7 (2/August/2026)
   - Bug fix: `--temp-padding=symmetric` now works with very short video files
