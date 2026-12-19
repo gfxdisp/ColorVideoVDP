@@ -42,24 +42,22 @@ dev = [
 ]
 
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]  # >=77 needed for the SPDX `license = "MIT"` string
 build-backend = "setuptools.build_meta"
 
 [project.scripts]
 cvvdp = "pycvvdp.run_cvvdp:main"
 
 [tool.setuptools]
-packages = ["pycvvdp", "pycvvdp.third_party"]
 include-package-data = true
 
+# Data-only folders (csf_cache, vvdp_data, ...) are found as namespace packages,
+# so that setuptools does not warn that they are missing from `packages`
+[tool.setuptools.packages.find]
+include = ["pycvvdp*"]
+
 [tool.setuptools.package-data]
-pycvvdp = [
-   "csf_cache/*.mat",
-   "vvdp_data/*.json",
-   "vvdp_data/README.md",
-   "vvdp_data/cvvdp_ml_saliency/*.json",
-   "vvdp_data/cvvdp_ml_transformer/*.json",
-]
+"*" = ["*.json", "*.mat", "README.md"]
 
 [project.urls]
 Homepage = "https://github.com/gfxdisp/ColorVideoVDP"
