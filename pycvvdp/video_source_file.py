@@ -790,7 +790,8 @@ class video_source_matlab( video_source_array ):
         ref_mat = sio.loadmat(reference_fname)
 
         if fps is None:
-            fps = 30 if not 'fps' in test_mat.keys() else float(test_mat['fps'])
+            # loadmat returns MATLAB scalars as 1x1 arrays. NumPy>=2.5 cannot convert them with float(), hence .item()
+            fps = 30 if not 'fps' in test_mat.keys() else float(np.asarray(test_mat['fps']).item())
 
         test_cnt = self.get_content(test_mat)
         ref_cnt = self.get_content(ref_mat)

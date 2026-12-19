@@ -8,6 +8,8 @@
 * Fixed: Claude fixed multiple typos and inconsistencies in the code and the documentation
 * Fixed: several minor bugs fixed in Claude code review
 * Fixed: a few minor security gaps fixed by claude
+* Fixed: reading `.mat` files (used by the Matlab wrapper) failed with NumPy 2.5 or newer ("only 0-dimensional arrays can be converted to Python scalars")
+* Added: `--version` argument 
 
 # v0.5.7 (2/08/2026)
 * Bug fix: `--temp-padding=symmetric` now works with very short videos (when the number of frames in the stream is smaller than the temporal filter length)
