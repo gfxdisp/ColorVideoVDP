@@ -336,7 +336,6 @@ class cvvdp(vq_metric):
         else:
             block_N_frames = 1
 
-        # block_N_frames = min(block_N_frames,1)
         # print( f'Block of frames: {block_N_frames}')
 
         if self.contrast=="log":
