@@ -483,7 +483,7 @@ class video_source_video_file(video_source_dm):
             if not self.ignore_framerate_mismatch and self.test_vidr.avg_fps != self.reference_vidr.avg_fps:
                 raise vq_exception(f"Test and reference videos have different frame rates: test is {self.test_vidr.avg_fps} fps, reference is {self.reference_vidr.avg_fps} fps. Pass `--temp-resample` to resample to a common frame rate." )
 
-            if self.test_vidr.color_transfer=="smpte2084" and self.dm_photometry.EOTF!="PQ":
+            if self.test_vidr.color_transfer=="smpte2084" and ((isinstance(self.dm_photometry, tuple) and self.dm_photometry[0].EOTF!="PQ" and self.dm_photometry[1].EOTF!="PQ") or (not isinstance(self.dm_photometry, tuple) and self.dm_photometry.EOTF!="PQ") ):
                 logging.warning( f"Video color transfer function ({self.test_vidr.color_transfer}) inconsistent with EOTF of the display model ({self.dm_photometry.EOTF})" )
 
 
