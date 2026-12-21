@@ -363,7 +363,7 @@ class cvvdp(vq_metric):
                 raise RuntimeError( f"Unknown contrast {self.contrast}" )
 
             if self.do_heatmap:
-                self.heatmap_pyr = lpyr_dec_heatmap(width, height, self.pix_per_deg, self.device, padding_type=self.spatial_padding)
+                self.heatmap_pyr = lpyr_dec_heatmap(width, height, self.pix_per_deg, self.device, padding_type=self.spatial_padding, old_band_peaks=self.old_band_peaks)
 
         #assert self.W == R_vid.shape[-1] and self.H == R_vid.shape[-2]
         #assert len(R_vid.shape)==5

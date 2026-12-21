@@ -43,7 +43,11 @@ class lpyr_dec():
             bands = np.array( freq_peaks[0:(max_levels+1)] ) * self.ppd 
 
         invalid_bands = np.argwhere(bands <= lpyr_dec.min_freq)
-        max_band = int(invalid_bands[0][0])-1 if len(invalid_bands)>0 else max_levels
+        if old_band_peaks:
+            # The rule used before v0.6.0: keep the first band at or below min_freq and one more band (the base band)
+            max_band = min(int(invalid_bands[0][0])+1, max_levels) if len(invalid_bands)>0 else max_levels
+        else:
+            max_band = int(invalid_bands[0][0])-1 if len(invalid_bands)>0 else max_levels
 
         if max_band<1:
             raise vq_exception( "The Nyquist frequency of the image is too small. Check whether the pixels_per_degree parameter is correct." )
@@ -258,8 +262,8 @@ class lpyr_dec():
 # Decimated Laplacian pyramid with a bit better interface - stores all bands within the object. Currently used for the heatmap
 class lpyr_dec_heatmap(lpyr_dec):
 
-    def __init__(self, W, H, ppd, device, keep_gaussian=False, padding_type='zero'):
-        super().__init__(W, H, ppd, device, padding_type=padding_type)
+    def __init__(self, W, H, ppd, device, keep_gaussian=False, padding_type='zero', old_band_peaks=False):
+        super().__init__(W, H, ppd, device, padding_type=padding_type, old_band_peaks=old_band_peaks)
         self.keep_gaussian=keep_gaussian
 
         self.lbands = [None] * (self.height) # Laplacian pyramid bands

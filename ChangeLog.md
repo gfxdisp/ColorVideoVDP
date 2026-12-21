@@ -6,6 +6,7 @@
 * Fixed: Updated the peak frequency of each band using a more accurate estimate
 * Fixed: Code optimizations that reduce the inference and backpropagation times (up to 43% on a CUDA device) - thanks to Ethan Chen
 * Fixed: the number of pyramid levels is set to stop at 0.2 cpd (excluding the base band)
+* Fixed: with `old_band_peaks` (used by `cvvdp-0-5-8`), the number of pyramid bands is the same as in v0.5.8, so that `cvvdp-0-5-8` gives the same results as v0.5.8
 * Added: added spatial padding options
 
 # v0.5.8 (19/12/2026)

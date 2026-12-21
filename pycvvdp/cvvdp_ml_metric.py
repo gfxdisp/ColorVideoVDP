@@ -188,7 +188,7 @@ class cvvdp_ml_base(cvvdp):
                 raise RuntimeError( f"Unknown contrast {self.contrast}" )
 
             if self.do_heatmap:
-                self.heatmap_pyr = lpyr_dec_heatmap(width, height, self.pix_per_deg, self.device)
+                self.heatmap_pyr = lpyr_dec_heatmap(width, height, self.pix_per_deg, self.device, padding_type=self.spatial_padding, old_band_peaks=self.old_band_peaks)
 
         is_image = (N_frames==1)  # Can run faster on images
 
