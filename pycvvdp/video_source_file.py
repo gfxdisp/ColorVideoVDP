@@ -483,8 +483,11 @@ class video_source_video_file(video_source_dm):
             if not self.ignore_framerate_mismatch and self.test_vidr.avg_fps != self.reference_vidr.avg_fps:
                 raise vq_exception(f"Test and reference videos have different frame rates: test is {self.test_vidr.avg_fps} fps, reference is {self.reference_vidr.avg_fps} fps. Pass `--temp-resample` to resample to a common frame rate." )
 
-            if self.test_vidr.color_transfer=="smpte2084" and ((isinstance(self.dm_photometry, tuple) and self.dm_photometry[0].EOTF!="PQ" and self.dm_photometry[1].EOTF!="PQ") or (not isinstance(self.dm_photometry, tuple) and self.dm_photometry.EOTF!="PQ") ):
-                logging.warning( f"Video color transfer function ({self.test_vidr.color_transfer}) inconsistent with EOTF of the display model ({self.dm_photometry.EOTF})" )
+            # dm_photometry is either a single display model or a (test, reference) tuple of display models
+            dm_test, dm_ref = self.dm_photometry if isinstance(self.dm_photometry, tuple) else (self.dm_photometry, self.dm_photometry)
+            for name, vidr, dm in (("Test", self.test_vidr, dm_test), ("Reference", self.reference_vidr, dm_ref)):
+                if vidr.color_transfer=="smpte2084" and dm.EOTF!="PQ":
+                    logging.warning( f"{name} video color transfer function ({vidr.color_transfer}) inconsistent with EOTF of the display model ({dm.EOTF})" )
 
 
     # Return (height, width, frames) tuple with the resolution and
