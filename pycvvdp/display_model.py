@@ -262,7 +262,7 @@ class vvdp_display_photometry:
             else:
                 raise RuntimeError( f"Unknown colorspace '{target_colorspace}'" )
 
-            ABC = torch.einsum('ck,bkfhw->bcfhw', rgb2abc, RGB_lin)
+            ABC = utils.mix_channels(rgb2abc, RGB_lin) # The same as torch.einsum('ck,bkfhw->bcfhw', rgb2abc, RGB_lin), but avoids BLAS errors for very large tensors
 
             if target_colorspace=="logLMS_DKLd65":
                 ABC = lms2006_to_dkld65( torch.log10(ABC) )

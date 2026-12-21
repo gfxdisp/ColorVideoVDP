@@ -857,7 +857,7 @@ class cvvdp(vq_metric):
         if self.do_xchannel_masking:
             self.xcm_pow = 2**self.xcm_weights
             W = torch.reshape(self.xcm_pow, (4, 4))[:num_ch, :num_ch]
-            M = torch.einsum('bkfhw,kc->bcfhw', C, W)
+            M = utils.mix_channels(W.T, C) # The same as torch.einsum('bkfhw,kc->bcfhw', C, W), but avoids BLAS errors for very large tensors
         else:
             cm_weights = torch.reshape( (2**self.xcm_weights), (1,4,1,1,1) )[:,:num_ch,...]
             M = C * cm_weights

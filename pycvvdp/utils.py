@@ -38,6 +38,25 @@ def img2np(img):
 # def np2img(nparr):
 #     return Image.fromarray(np.clip(nparr * 255.0, 0.0, 255.0).astype('uint8'))
 
+def mix_channels(M, X):
+    """Multiply each pixel of X by the small matrix M along the channel dimension:
+    Y[b,c,...] = sum_k M[c,k] * X[b,k,...], where X is [B,K,...] and M is [C,K].
+
+    This does the same as `torch.einsum('ck,bk...->bc...', M, X)`. With very large tensors (e.g. 4K video blocks),
+    einsum becomes a single huge matrix multiplication, which fails or gives incorrect results with some BLAS
+    libraries when the output exceeds 4GB (hipBLASLt on AMD Instinct GPUs). For such tensors, a loop over
+    the channels is used, which does not call BLAS (but is about 3x slower).
+    """
+    out_bytes = X.numel() // X.shape[1] * M.shape[0] * X.element_size()
+    if out_bytes < 2**31:
+        return torch.einsum('ck,bk...->bc...', M, X)
+
+    shape_M = [1, M.shape[0]] + [1]*(X.dim()-2)
+    Y = X[:,0:1,...] * M[:,0].reshape(shape_M)
+    for k in range(1, M.shape[1]):
+        Y = Y + X[:,k:(k+1),...] * M[:,k].reshape(shape_M)
+    return Y
+
 def l2rgb(x):
     return np.concatenate([x,x,x], -1)
 
