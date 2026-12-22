@@ -77,6 +77,11 @@ class video_source:
     def get_batch_size(self):
         return 1  # Not every video source supports batches.
 
+    # Set how many frames should be decoded ahead (in parallel to the metric).
+    # The metric sets it to match the size of the block of frames it processes. Only some video sources support it.
+    def set_prefetch_frames(self, frames):
+        pass
+
 
 """
 video_source_filter is used to customize an existing video_source class. All calls are passed via redirection.

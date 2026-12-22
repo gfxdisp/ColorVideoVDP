@@ -25,6 +25,15 @@ try:
 except ImportError:
     has_nvml = False
 
+# The largest tensor processed by the metric (R: batch x 8 channels x frames x height x width, float32) must be smaller than 2 GiB.
+# Larger tensors exceed 32-bit indices or byte offsets in some PyTorch kernels and BLAS libraries (e.g., hipBLASLt on AMD Instinct GPUs),
+# which results in errors or, worse, incorrect results. This limits the number of frames processed in a single block.
+MAX_TENSOR_BYTES = 2**31
+
+# The number of pixels (width x height x frames x batch) in a block of frames that is sufficient to fully utilize a GPU.
+# Larger blocks do not make processing faster, but they need more memory and reduce the overlap between video decoding and GPU processing.
+TARGET_BLOCK_PIXELS = 32e6
+
 from pycvvdp.visualize_diff_map import visualize_diff_map
 from pycvvdp.video_source import video_source_array
 from pycvvdp.vq_metric import register_metric, vq_metric
@@ -129,11 +138,16 @@ spatial_padding - how to pad areas outside the image when computing a multi-scal
 
 temp_padding - how to pad frames before the first frame in the sequence when computing temporal filters. 
     Pass: "replicate" - repeat the first frame, "symmetric" - mirror-like reflection, None - use model's default (recommended)
+
+gpu_mem - how much GPU memory (in GB) the metric is allowed to use. None - use all available memory.
+
+block_frames - how many video frames are processed at once. None - select automatically (recommended).
+    The value is limited so that no tensor exceeds 2 GiB (larger tensors cause errors on some GPUs).
 """
 class cvvdp(vq_metric):
     def __init__(self, display_name="standard_4k", display_photometry=None, display_geometry=None, config_paths=[], 
                  heatmap=None, quiet=False, device=None, temp_padding=None, spatial_padding=None, use_checkpoints=False, 
-                 dump_channels=None, gpu_mem = None):
+                 dump_channels=None, gpu_mem = None, block_frames = None):
         self.quiet = quiet
         self.heatmap = heatmap
         self.heatmap_file = None
@@ -142,6 +156,8 @@ class cvvdp(vq_metric):
         self.spatial_padding = spatial_padding
         self.use_checkpoints = use_checkpoints # Used for end-to-end training, these are NOT model checkpoints
         self.gpu_mem = gpu_mem # how many GB of memory we are allowed to use
+        self.block_frames = block_frames # how many frames to process at once (None - select automatically)
+        self.proc_block_N = None # the max number of frames processed at once, reduced when the GPU runs out of memory
         self.training_mode = False
 
         assert heatmap in ["threshold", "supra-threshold", "raw", "none", None], "Unknown heatmap type"
@@ -387,12 +403,8 @@ class cvvdp(vq_metric):
 
         Q_per_ch = None
 
-        if self.device.type == 'cuda' and torch.cuda.is_available() and not is_image:
-            # GPU utilization is better if we process many frames, but it requires more GPU memory
-            pix_cnt = width*height*batch_sz
-            block_N_frames = max(1, min(self.estimate_block_N(pix_cnt, self.filter_len), N_frames))
-        else:
-            block_N_frames = 1
+        block_N_frames = self.select_block_N(vid_source, width*height*batch_sz, N_frames, is_image)
+        self.proc_block_N = None
 
         if self.debug:
             logging.debug( f"Processing a block of {block_N_frames} frames at a time.")
@@ -426,7 +438,7 @@ class cvvdp(vq_metric):
                 # Used for training
                 Q_per_ch_block, heatmap_block = checkpoint.checkpoint(self.process_block_of_frames, R, vid_sz, temp_ch, self.lpyr, is_image, use_reentrant=False)
             else:
-                Q_per_ch_block, heatmap_block = self.process_block_of_frames(R, vid_sz, temp_ch, self.lpyr, is_image)
+                Q_per_ch_block, heatmap_block = self.process_block_of_frames_oom_safe(R, vid_sz, temp_ch, is_image)
 
             if Q_per_ch is None:
                 Q_per_ch = torch.zeros((batch_sz,Q_per_ch_block.shape[1], N_frames, Q_per_ch_block.shape[3]), device=self.device)
@@ -627,8 +639,66 @@ class cvvdp(vq_metric):
                         R[:,(cc*2+1):(cc*2+2), fi:(fi+1), :, :] = (fb.sw_buf[1][:, sw_ch:(sw_ch+1), fi:(fl+fi), :, :] * corr_filter).sum(dim=-3,keepdim=True) # Reference
         return R
 
-    # Determine how many frames we can process in a single batch
-    # Larger batch means faster processing, but it requires more memory
+    # Select how many frames are processed in a single block. pix_cnt is width*height*batch_size.
+    # The block is the smallest that fully utilizes the GPU (TARGET_BLOCK_PIXELS), limited by the available memory,
+    # and it never results in tensors larger than MAX_TENSOR_BYTES (which would produce errors or incorrect results).
+    def select_block_N(self, vid_source, pix_cnt, N_frames, is_image):
+        if is_image:
+            return 1
+
+        N_index = max(1, MAX_TENSOR_BYTES // (8*4*pix_cnt)) # R has 8 channels of 4-byte floats
+
+        if self.block_frames is not None:
+            block_N_frames = int(self.block_frames)
+            if block_N_frames > N_index:
+                logging.warning( f"Block of {block_N_frames} frames is too large for this resolution, using {N_index} frames instead." )
+                block_N_frames = N_index
+        elif self.device.type == 'cuda' and torch.cuda.is_available():
+            # GPU utilization is better if we process many frames, but it requires more GPU memory
+            N_perf = max(1, round(TARGET_BLOCK_PIXELS/pix_cnt))
+            N_mem = self.estimate_block_N(pix_cnt, self.filter_len)
+            block_N_frames = min(N_perf, N_index, N_mem)
+            if self.debug:
+                logging.debug( f"Block of frames limited by: performance={N_perf}, tensor size={N_index}, memory={N_mem}" )
+        else:
+            block_N_frames = 1
+
+        block_N_frames = max(1, min(block_N_frames, N_frames))
+
+        # Decode the next block of frames while the current one is processed on the GPU
+        if hasattr(vid_source, 'set_prefetch_frames'):
+            vid_source.set_prefetch_frames(block_N_frames+1)
+
+        return block_N_frames
+
+    # Process a block of frames. If the GPU runs out of memory, split the block into smaller
+    # sub-blocks and try again. This is possible because all the operations in process_block_of_frames
+    # are done for each frame independently (temporal filtering is done in read_block_of_frames).
+    def process_block_of_frames_oom_safe(self, R, vid_sz, temp_ch, is_image):
+        N = R.shape[-3]
+        while True:
+            sub_N = N if self.proc_block_N is None else min(N, self.proc_block_N)
+            try:
+                if sub_N == N:
+                    return self.process_block_of_frames(R, vid_sz, temp_ch, self.lpyr, is_image)
+
+                Q_blocks, H_blocks = [], []
+                for f0 in range(0, N, sub_N):
+                    Q_b, H_b = self.process_block_of_frames(R[:,:,f0:(f0+sub_N),...].contiguous(), vid_sz, temp_ch, self.lpyr, is_image)
+                    Q_blocks.append(Q_b)
+                    H_blocks.append(H_b)
+                heatmap_block = None if H_blocks[0] is None else torch.cat(H_blocks, dim=2)
+                return torch.cat(Q_blocks, dim=2), heatmap_block
+
+            except torch.cuda.OutOfMemoryError:
+                if sub_N <= 1:
+                    raise
+                if self.proc_block_N is None:
+                    logging.warning( f"Out of GPU memory when processing {sub_N} frames at once. Retrying with smaller blocks. Consider passing a smaller `--block-frames` or `--gpu-mem`." )
+                self.proc_block_N = sub_N//2
+                torch.cuda.empty_cache()
+
+    # Determine how many frames we can fit in the GPU memory
     def estimate_block_N(self, pix_cnt, filter_len):
         # Determine how much memory we have
         free, _ = torch.cuda.mem_get_info()
@@ -654,18 +724,17 @@ class cvvdp(vq_metric):
         # Estimate how much we need for processing
         # The model is:  total_mem = a + pix_cnt*(block_N_frames+filter_len-1)*b + pix_cnt*block_N_frames*c
         a = 1.6e9
-        b = 12 # 3 channel x 4-byte float
+        b = 24 # 2 sliding-window buffers (test and reference) x 3 channel x 4-byte float
         if os.name == 'nt': # For some reason, more memory is consumed on Windows
             c = 450 if not self.training_mode else 800 # A different value for training
         else:
             c = 400 if not self.training_mode else 800 # A different value for training
 
+        # Leave a safety margin, as the model is only approximate
+        mem_avail = 0.8*mem_avail
 
         block_N_frames = int(math.floor((mem_avail-a-pix_cnt*(filter_len-1)*b)/(pix_cnt*b+pix_cnt*c))) # how many frames can we fit into memory
-
-        # Cap the maximum number of frames on GPUs with very large memory. Otherwise, operations that rely on 32-bit indices fail.
-        max_ch = 4  # Y-sustained, RG, YV, Y-transient
-        block_N_frames = min(block_N_frames, int(0.9*(2**31-1) // (pix_cnt*max_ch)))
+        # The size of the tensors is limited in select_block_N()
 
         if self.debug:
             logging.debug( f"Available memory (PyTorch): {mem_avail_pytorch/1e9} GB")            

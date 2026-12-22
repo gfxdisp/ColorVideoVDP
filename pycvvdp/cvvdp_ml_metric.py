@@ -209,12 +209,7 @@ class cvvdp_ml_base(cvvdp):
 
         # Q_per_ch = None
 
-        if self.device.type == 'cuda' and torch.cuda.is_available() and not is_image:
-            # GPU utilization is better if we process many frames, but it requires more GPU memory
-            pix_cnt = width*height
-            block_N_frames = max(1, min(self.estimate_block_N(pix_cnt, self.filter_len), N_frames))
-        else:
-            block_N_frames = 1
+        block_N_frames = self.select_block_N(vid_source, width*height, N_frames, is_image)
 
         if self.contrast=="log":
             met_colorspace='logLMS_DKLd65'

@@ -8,6 +8,7 @@
 * Fixed: the number of pyramid levels is set to stop at 0.2 cpd (excluding the base band)
 * Fixed: with `old_band_peaks` (used by `cvvdp-0-5-8`), the number of pyramid bands is the same as in v0.5.8, so that `cvvdp-0-5-8` gives the same results as v0.5.8
 * Added: added spatial padding options
+* Fixed: new rule for the number of frames processed at once on a GPU: blocks are no larger than needed to fully utilize the GPU, no tensor exceeds 2 GiB (which caused incorrect results on GPUs with very large memory, e.g., AMD MI355X), video decoding runs in parallel with the processing of a block, and the metric retries with smaller blocks when it runs out of GPU memory. Added `--block-frames` argument.
 
 # v0.5.8 (19/12/2026)
 * Fixed: bug in the symmetric padding of the Laplacian pyramid

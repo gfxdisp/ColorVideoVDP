@@ -499,6 +499,17 @@ class video_source_video_file(video_source_dm):
         else:
             return (self.test_vidr.height, self.test_vidr.width, self.frames )
 
+    # Set how many frames should be decoded ahead, so that the next block of frames is decoded
+    # while the metric processes the current one. It must be called before the first frame is read.
+    def set_prefetch_frames(self, frames):
+        self.init_readers()
+        max_prefetch_bytes = 1e9 # Limit the memory used for the prefetched frames (per video)
+        for vr in (self.test_vidr, self.reference_vidr):
+            frame_bytes = getattr(vr, 'frame_bytes', None)
+            if frame_bytes is None: # This reader does not prefetch frames
+                continue
+            vr.prefetch_frames = max(video_reader.prefetch_frames, min(frames, int(max_prefetch_bytes // frame_bytes)))
+
     # Return the frame rate of the video
     def get_frames_per_second(self) -> int:
         self.init_readers()

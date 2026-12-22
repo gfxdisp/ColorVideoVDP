@@ -114,6 +114,7 @@ def parse_args(arg_list=None):
     parser.add_argument("--fps", type=float, default=None, help='Frames per second. It will overwrite frame rate stored in the video file. Required when passing an array of image files.')
     parser.add_argument("--frames", type=str, default=None, help='Range of frames specified as first:step:last, first:last, or first: (Matlab notation). Currently works only with frames provided as images. When the last frame is not given, at most frame 10000 is used.')
     parser.add_argument("--gpu-mem", type=float, default=None, help='How much GPU memory can we use in GB. Use if CUDA reports out of mem errors, or you want to run multiple instances at the same time.')
+    parser.add_argument("--block-frames", type=int, default=None, help='How many video frames to process at once. Selected automatically when unspecified (recommended). Larger blocks may be faster on GPUs, but need more memory.')
     parser.add_argument("-q", "--quiet", action='store_true', default=False, help="Do not print any information but the final JOD value. Warning message will be still printed.")
     parser.add_argument("-v", "--verbose", action='store_true', default=False, help="Print out extra information.")
     parser.add_argument("--debug", action='store_true', default=False, help="Prints full stack trace when error is encountered.")
@@ -264,6 +265,8 @@ def run_on_args(args):
             met_args['config_paths'] = args.config_paths
         if 'gpu_mem' in constructor_args:
             met_args['gpu_mem'] = args.gpu_mem
+        if 'block_frames' in constructor_args:
+            met_args['block_frames'] = args.block_frames
         if 'dump_channels' in constructor_args:
             met_args['dump_channels'] = dump_channels
         if 'quiet' in constructor_args:
