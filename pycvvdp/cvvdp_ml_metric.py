@@ -181,14 +181,14 @@ class cvvdp_ml_base(cvvdp):
 
         if self.lpyr is None or self.lpyr.W!=width or self.lpyr.H!=height:
             if self.contrast.startswith("weber"):
-                self.lpyr = weber_contrast_pyr(width, height, self.pix_per_deg, self.device, contrast=self.contrast, padding_type=self.spatial_padding, old_band_peaks=self.old_band_peaks)
+                self.lpyr = weber_contrast_pyr(width, height, self.pix_per_deg, self.device, contrast=self.contrast, padding_type=self.spatial_padding, old_band_peaks=self.old_band_peaks, lpyr_min_freq=self.lpyr_min_freq)
             elif self.contrast.startswith("log"):
-                self.lpyr = log_contrast_pyr(width, height, self.pix_per_deg, self.device, contrast=self.contrast)
+                self.lpyr = log_contrast_pyr(width, height, self.pix_per_deg, self.device, contrast=self.contrast, lpyr_min_freq=self.lpyr_min_freq)
             else:
                 raise RuntimeError( f"Unknown contrast {self.contrast}" )
 
             if self.do_heatmap:
-                self.heatmap_pyr = lpyr_dec_heatmap(width, height, self.pix_per_deg, self.device, padding_type=self.spatial_padding, old_band_peaks=self.old_band_peaks)
+                self.heatmap_pyr = lpyr_dec_heatmap(width, height, self.pix_per_deg, self.device, padding_type=self.spatial_padding, old_band_peaks=self.old_band_peaks, lpyr_min_freq=self.lpyr_min_freq)
 
         is_image = (N_frames==1)  # Can run faster on images
 

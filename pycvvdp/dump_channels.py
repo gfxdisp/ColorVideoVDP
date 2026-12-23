@@ -157,12 +157,12 @@ class DumpChannels:
             frame_de = ((lpv[:,ff,...]) ** (1/2.2) * 255).clip(0, 255)
             self.vw_lpyr.write_frame_rgb( frame_de.permute((1,2,0)).to(torch.uint8).cpu().numpy() )
 
-    def set_diff_band( self, width, height, pix_per_deg, bb, band, padding_type='zero'):
+    def set_diff_band( self, width, height, pix_per_deg, bb, band, padding_type='zero', old_band_peaks=False, lpyr_min_freq=0.2):
         if not self.do_dump_diff:
             return
 
         if not self.diff_pyr:
-            self.diff_pyr = lpyr_dec_heatmap(width, height, pix_per_deg, band.device, padding_type=padding_type)
+            self.diff_pyr = lpyr_dec_heatmap(width, height, pix_per_deg, band.device, padding_type=padding_type, old_band_peaks=old_band_peaks, lpyr_min_freq=lpyr_min_freq)
         self.diff_pyr.set_lband(bb, band)
 
 

@@ -14,10 +14,10 @@ def ceildiv(a, b):
 # Decimated Laplacian pyramid
 class lpyr_dec():
 
-    min_freq = 0.2
-
-    def __init__(self, W, H, ppd, device, padding_type='zero', padding_value=0.0001, old_band_peaks=False):
+    # lpyr_min_freq - the lowest frequency (in cpd) of the pyramid bands. The bands with the peak frequency below that value are merged into the base band.
+    def __init__(self, W, H, ppd, device, padding_type='zero', padding_value=0.0001, old_band_peaks=False, lpyr_min_freq=0.2):
         self.device = device
+        self.lpyr_min_freq = lpyr_min_freq
         self.ppd = ppd
         self.W = W
         self.H = H
@@ -42,7 +42,7 @@ class lpyr_dec():
             max_levels = min( max_levels, len(freq_peaks)-1 ) # -1 as the last entry is the base band
             bands = np.array( freq_peaks[0:(max_levels+1)] ) * self.ppd 
 
-        invalid_bands = np.argwhere(bands <= lpyr_dec.min_freq)
+        invalid_bands = np.argwhere(bands <= self.lpyr_min_freq)
         if old_band_peaks:
             # The rule used before v0.6.0: keep the first band at or below min_freq and one more band (the base band)
             max_band = min(int(invalid_bands[0][0])+1, max_levels) if len(invalid_bands)>0 else max_levels
@@ -262,8 +262,8 @@ class lpyr_dec():
 # Decimated Laplacian pyramid with a bit better interface - stores all bands within the object. Currently used for the heatmap
 class lpyr_dec_heatmap(lpyr_dec):
 
-    def __init__(self, W, H, ppd, device, keep_gaussian=False, padding_type='zero', old_band_peaks=False):
-        super().__init__(W, H, ppd, device, padding_type=padding_type, old_band_peaks=old_band_peaks)
+    def __init__(self, W, H, ppd, device, keep_gaussian=False, padding_type='zero', old_band_peaks=False, lpyr_min_freq=0.2):
+        super().__init__(W, H, ppd, device, padding_type=padding_type, old_band_peaks=old_band_peaks, lpyr_min_freq=lpyr_min_freq)
         self.keep_gaussian=keep_gaussian
 
         self.lbands = [None] * (self.height) # Laplacian pyramid bands
@@ -324,8 +324,8 @@ class lpyr_dec_heatmap(lpyr_dec):
 # This pyramid computes and stores contrast during decomposition, improving performance and reducing memory consumption
 class weber_contrast_pyr(lpyr_dec):
 
-    def __init__(self, W, H, ppd, device, contrast, padding_type='zero', old_band_peaks=False):
-        super().__init__(W, H, ppd, device, padding_type=padding_type, old_band_peaks=old_band_peaks)
+    def __init__(self, W, H, ppd, device, contrast, padding_type='zero', old_band_peaks=False, lpyr_min_freq=0.2):
+        super().__init__(W, H, ppd, device, padding_type=padding_type, old_band_peaks=old_band_peaks, lpyr_min_freq=lpyr_min_freq)
         self.contrast = contrast
 
     def decompose(self, image):
@@ -393,8 +393,8 @@ class weber_contrast_pyr(lpyr_dec):
 # This pyramid computes and stores contrast during decomposition, improving performance and reducing memory consumption
 class log_contrast_pyr(lpyr_dec):
 
-    def __init__(self, W, H, ppd, device, contrast):
-        super().__init__(W, H, ppd, device)
+    def __init__(self, W, H, ppd, device, contrast, lpyr_min_freq=0.2):
+        super().__init__(W, H, ppd, device, lpyr_min_freq=lpyr_min_freq)
         self.contrast = contrast
 
         # Assuming D65, there is a linear mapping from log10(L)+log10(M) to log10-luminance

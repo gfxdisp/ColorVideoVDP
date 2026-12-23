@@ -280,6 +280,7 @@ class cvvdp(vq_metric):
         self.block_channels = torch.as_tensor( parameters['block_channels'], device=self.device, dtype=torch.bool ) if 'block_channels' in parameters else None
 
         self.old_band_peaks = parameters.get( 'old_band_peaks', False )
+        self.lpyr_min_freq = parameters.get( 'lpyr_min_freq', 0.2 ) # The lowest frequency band of the pyramid (in cpd)
 
         # other parameters
         self.debug = False
@@ -372,14 +373,14 @@ class cvvdp(vq_metric):
 
         if self.lpyr is None or self.lpyr.W!=width or self.lpyr.H!=height:
             if self.contrast.startswith("weber"):
-                self.lpyr = weber_contrast_pyr(width, height, self.pix_per_deg, self.device, contrast=self.contrast, padding_type=self.spatial_padding, old_band_peaks=self.old_band_peaks)
+                self.lpyr = weber_contrast_pyr(width, height, self.pix_per_deg, self.device, contrast=self.contrast, padding_type=self.spatial_padding, old_band_peaks=self.old_band_peaks, lpyr_min_freq=self.lpyr_min_freq)
             elif self.contrast.startswith("log"):
-                self.lpyr = log_contrast_pyr(width, height, self.pix_per_deg, self.device, contrast=self.contrast)
+                self.lpyr = log_contrast_pyr(width, height, self.pix_per_deg, self.device, contrast=self.contrast, lpyr_min_freq=self.lpyr_min_freq)
             else:
                 raise RuntimeError( f"Unknown contrast {self.contrast}" )
 
             if self.do_heatmap:
-                self.heatmap_pyr = lpyr_dec_heatmap(width, height, self.pix_per_deg, self.device, padding_type=self.spatial_padding, old_band_peaks=self.old_band_peaks)
+                self.heatmap_pyr = lpyr_dec_heatmap(width, height, self.pix_per_deg, self.device, padding_type=self.spatial_padding, old_band_peaks=self.old_band_peaks, lpyr_min_freq=self.lpyr_min_freq)
 
         #assert self.W == R_vid.shape[-1] and self.H == R_vid.shape[-2]
         #assert len(R_vid.shape)==5
@@ -908,7 +909,7 @@ class cvvdp(vq_metric):
                 height = R.shape[-2]
                 t_int = self.image_int if is_image else 1.0
                 per_ch_w = self.get_ch_weights( all_ch ).view(-1,1,1,1) * t_int
-                self.dump_channels.set_diff_band(width, height, lpyr.ppd, bb, D*per_ch_w, padding_type=self.spatial_padding)
+                self.dump_channels.set_diff_band(width, height, lpyr.ppd, bb, D*per_ch_w, padding_type=self.spatial_padding, old_band_peaks=self.old_band_peaks, lpyr_min_freq=self.lpyr_min_freq)
 
         if self.do_heatmap:
             heatmap_block = 1.-(self.met2jod( self.heatmap_pyr.reconstruct() )/10.)
@@ -1382,7 +1383,7 @@ class cvvdp(vq_metric):
     #         if self.contrast.startswith("weber"):
     #             self.lpyr = weber_contrast_pyr(width, height, self.pix_per_deg, self.device, contrast=self.contrast)
     #         elif self.contrast.startswith("log"):
-    #             self.lpyr = log_contrast_pyr(width, height, self.pix_per_deg, self.device, contrast=self.contrast)
+    #             self.lpyr = log_contrast_pyr(width, height, self.pix_per_deg, self.device, contrast=self.contrast, lpyr_min_freq=self.lpyr_min_freq)
     #         else:
     #             raise RuntimeError( f"Unknown contrast {self.contrast}" )
     #     R = torch.empty((1, 6, 1, height, width), device=self.device)

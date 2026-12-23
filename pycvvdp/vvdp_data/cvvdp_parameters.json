@@ -70,5 +70,6 @@
     "lum_adapt_reference": false,
     "temp_padding": "symmetric",
     "spatial_padding": "symmetric",
-    "old_band_peaks": false
+    "old_band_peaks": false,
+    "lpyr_min_freq": 0.2
 }
