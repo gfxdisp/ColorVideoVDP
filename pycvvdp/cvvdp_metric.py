@@ -547,14 +547,22 @@ class cvvdp(vq_metric):
     # Larger batch means faster processing, but it requires more memory
     def estimate_block_N(self, pix_cnt, N_frames):
         # Determine how much memory we have
+        mem_avail = None
         if has_nvml:
             # This is more accurate estimate
-            nvmlInit()
-            dev_index = self.device.index if self.device.index is not None else torch.cuda.current_device()
-            h = nvmlDeviceGetHandleByIndex(dev_index)
-            info = nvmlDeviceGetMemoryInfo(h)
-            mem_avail = info.free - 1e9  # We reserving some space, not to use all the memory
-        else:
+            try:
+                nvmlInit()
+                dev_index = self.device.index if self.device.index is not None else torch.cuda.current_device()
+                h = nvmlDeviceGetHandleByIndex(dev_index)
+                info = nvmlDeviceGetMemoryInfo(h)
+                mem_avail = info.free - 1e9  # We reserving some space, not to use all the memory
+            except Exception as e:
+                # NVML can fail while CUDA still works (e.g., a driver/library version mismatch after a driver update)
+                logging.warning( f"NVML failed ({e}); using CUDA to query free GPU memory" )
+        if mem_avail is None and hasattr(torch.cuda, "mem_get_info"):
+            free, _ = torch.cuda.mem_get_info(self.device)
+            mem_avail = free - 1e9
+        if mem_avail is None:
             # Torch does not allow us to querry the free memory on the GPU so this is an inaccurate estimate - likely to fail if other applications are using a GPU
             total = torch.cuda.get_device_properties(self.device).total_memory
             allocated = torch.cuda.memory_allocated(self.device)
