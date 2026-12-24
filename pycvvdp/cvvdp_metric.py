@@ -702,22 +702,26 @@ class cvvdp(vq_metric):
     # Determine how many frames we can fit in the GPU memory
     def estimate_block_N(self, pix_cnt, filter_len):
         # Determine how much memory we have
-        free, _ = torch.cuda.mem_get_info()
-        cached = torch.cuda.memory_reserved() - torch.cuda.memory_allocated()
-        mem_avail_pytorch = free + cached 
-
+        mem_avail = None
         if has_nvml:
-            # This is a more accurate estimate
-            nvmlInit()
-            dev_index = self.device.index if self.device.index is not None else torch.cuda.current_device()
-            h = nvmlDeviceGetHandleByIndex(dev_index)
-            info = nvmlDeviceGetMemoryInfo(h)
-            cached = torch.cuda.memory_reserved() - torch.cuda.memory_allocated()
-            mem_avail_nvml = info.free + cached  
-            mem_avail = min( mem_avail_nvml, mem_avail_pytorch)
-        else:
-            mem_avail = mem_avail_pytorch
-            mem_avail_nvml = None
+            # This is more accurate estimate
+            try:
+                nvmlInit()
+                dev_index = self.device.index if self.device.index is not None else torch.cuda.current_device()
+                h = nvmlDeviceGetHandleByIndex(dev_index)
+                info = nvmlDeviceGetMemoryInfo(h)
+                mem_avail = info.free - 1e9  # We reserving some space, not to use all the memory
+            except Exception as e:
+                # NVML can fail while CUDA still works (e.g., a driver/library version mismatch after a driver update)
+                logging.warning( f"NVML failed ({e}); using CUDA to query free GPU memory" )
+        if mem_avail is None and hasattr(torch.cuda, "mem_get_info"):
+            free, _ = torch.cuda.mem_get_info(self.device)
+            mem_avail = free - 1e9
+        if mem_avail is None:
+            # Torch does not allow us to querry the free memory on the GPU so this is an inaccurate estimate - likely to fail if other applications are using a GPU
+            total = torch.cuda.get_device_properties(self.device).total_memory
+            allocated = torch.cuda.memory_allocated(self.device)
+            mem_avail = total-allocated - 2e9  # Total available minus 2G (used by other apps)
 
         if not self.gpu_mem is None:
             mem_avail = min(int(self.gpu_mem*1e9), mem_avail)

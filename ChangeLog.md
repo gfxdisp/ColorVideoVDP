@@ -11,6 +11,10 @@
 * Fixed: new rule for the number of frames processed at once on a GPU: blocks are no larger than needed to fully utilize the GPU, no tensor exceeds 2 GiB (which caused incorrect results on GPUs with very large memory, e.g., AMD MI355X), video decoding runs in parallel with the processing of a block, and the metric retries with smaller blocks when it runs out of GPU memory. Added `--block-frames` argument.
 * `lpyr_min_freq` (the lowest frequency band of the pyramid) is read from `cvvdp_parameters.json` (default 0.2 cpd).
 
+# v0.5.9 (?)
+* Fixed: 4:2:0 and 4:2:2 chroma is upsampled according to the chroma sample location. For 4:2:0, `--chroma-420-sample-loc-type` (H.273 Chroma420SampleLocType, 0-5) is taken from the stream, 0 by default; 4:2:2 chroma is always co-sited with the even luma columns. Previously, chroma was assumed to be centred, which shifted the chroma of H.264/HEVC (type 0) content by half a pixel.
+* Changed: chroma is upsampled with a Lanczos-3 filter instead of bilinear interpolation (`--chroma-upsampling`). This changes the predictions for 4:2:0 and 4:2:2 video.
+
 # v0.5.8 (19/12/2026)
 * Fixed: bug in the symmetric padding of the Laplacian pyramid
 * Fixed: distogram now uses the same colour range for each channel

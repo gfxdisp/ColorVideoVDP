@@ -22,6 +22,7 @@ from pycvvdp.vq_exception import vq_exception
 from pycvvdp.display_model import vvdp_display_photometry, vvdp_display_geometry
 from pycvvdp.dump_channels import DumpChannels
 from pycvvdp.video_source_file import video_source_temp_resample_file, video_source_file
+from pycvvdp.chroma_upsampling import CHROMA_420_SAMPLE_LOC_TYPES, CHROMA_UPSAMPLING_METHODS, DEFAULT_CHROMA_420_SAMPLE_LOC_TYPE, DEFAULT_CHROMA_UPSAMPLING
 
 # import all modules with `register_metric()`
 import pycvvdp.cvvdp_metric  # noqa: F401
@@ -119,6 +120,8 @@ def parse_args(arg_list=None):
     parser.add_argument("-v", "--verbose", action='store_true', default=False, help="Print out extra information.")
     parser.add_argument("--debug", action='store_true', default=False, help="Prints full stack trace when error is encountered.")
     parser.add_argument("--ffmpeg-cc", action='store_true', default=False, help="Use ffmpeg for upsampling and color conversion. Use custom pytorch code by default (faster and less memory).")
+    parser.add_argument("--chroma-upsampling", choices=CHROMA_UPSAMPLING_METHODS, default=DEFAULT_CHROMA_UPSAMPLING, help=f"Filter used to upsample 4:2:0 and 4:2:2 chroma to 4:4:4 (default: {DEFAULT_CHROMA_UPSAMPLING}). Ignored with --ffmpeg-cc.")
+    parser.add_argument("--chroma-420-sample-loc-type", choices=['auto']+[str(t) for t in CHROMA_420_SAMPLE_LOC_TYPES], default='auto', help=f"4:2:0 chroma sample location type (H.273 / ISO/IEC 23091-2 Subclause 8.7 Chroma420SampleLocType, 0-5). 'auto' uses the 'chroma_location' of the video stream, or {DEFAULT_CHROMA_420_SAMPLE_LOC_TYPE} (the H.264/HEVC default) when the stream does not say. Use 1 for JPEG/MPEG-1 style (centred) content. 4:2:2 chroma is always co-sited with the even luma columns. Ignored with --ffmpeg-cc.")
     parser.add_argument("--temp-resample", type=float, nargs="?", default=-1, const=0, help="Resample test and reference video to a common frame rate. Allows to compare videos of different frame rates. An optional argument - the maximum frame rate used when resampling.")
     parser.add_argument("-i", "--interactive", action='store_true', default=False, help="Run in an interactive mode, in which command line arguments are provided to the standard input, line by line. Saves on start-up time when running a large number of comparisons.")
     parser.add_argument("--dump-channels", nargs='+', choices=['temporal', 'lpyr', 'difference'], default=None, help="Output video/images with intermediate processing stages (for debugging and visualization).")
@@ -308,7 +311,9 @@ def run_on_args(args):
                                                 resize_resolution=display_geometry.resolution,
                                                 frames=nframes,
                                                 ffmpeg_cc=args.ffmpeg_cc,
-                                                verbose=args.verbose )
+                                                verbose=args.verbose,
+                                                chroma_upsampling=args.chroma_upsampling,
+                                                chroma_420_sample_loc_type=args.chroma_420_sample_loc_type )
                 else:
                     vs = video_source_file( test_file, ref_file,
                                                 display_photometry=display_photometry,
@@ -320,7 +325,9 @@ def run_on_args(args):
                                                 frame_range=frame_range,
                                                 preload=preload,
                                                 ffmpeg_cc=args.ffmpeg_cc,
-                                                verbose=args.verbose )
+                                                verbose=args.verbose,
+                                                chroma_upsampling=args.chroma_upsampling,
+                                                chroma_420_sample_loc_type=args.chroma_420_sample_loc_type )
 
                 base, ext = os.path.splitext(os.path.basename(test_file))
                 base_fname = os.path.join(out_dir, base)

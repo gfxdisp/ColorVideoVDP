@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 from pycvvdp.video_source import (
     video_source_dm, video_source_array, numpy2torch_frame, video_source, reshuffle_dims)
 from pycvvdp.video_source_yuv import video_reader_yuv
+from pycvvdp.chroma_upsampling import upsample_chroma, resolve_chroma_420_sample_loc_type, DEFAULT_CHROMA_UPSAMPLING
 
 try:
     # This may fail if OpenEXR is not installed. To install,
@@ -114,7 +115,7 @@ class video_reader:
 
     prefetch_frames = 4  # How many frames to decode ahead
 
-    def __init__(self, vidfile, frames=-1, resize_fn=None, resize_height=-1, resize_width=-1, verbose=False):
+    def __init__(self, vidfile, frames=-1, resize_fn=None, resize_height=-1, resize_width=-1, verbose=False, chroma_upsampling=DEFAULT_CHROMA_UPSAMPLING, chroma_420_sample_loc_type='auto'):
 
         self._frame_queue = None
         self._eof = False
@@ -144,6 +145,9 @@ class video_reader:
         self.color_space = video_stream['color_space'] if ('color_space' in video_stream) else 'unknown'
         self.color_transfer = video_stream['color_transfer'] if ('color_transfer' in video_stream) else 'unknown'
         self.in_pix_fmt = video_stream['pix_fmt']
+        self.chroma_upsampling = chroma_upsampling
+        self.chroma_location = video_stream.get('chroma_location', 'unspecified')
+        self.chroma_420_sample_loc_type = resolve_chroma_420_sample_loc_type(chroma_420_sample_loc_type, self.chroma_location)
 
         avg_fps_num, avg_fps_denom = [float(x) for x in video_stream['r_frame_rate'].split("/")]
         self.avg_fps = avg_fps_num/avg_fps_denom
@@ -268,8 +272,8 @@ class video_reader:
 Decode frames to Yuv, perform upsampling and color conversion with pytorch (on the GPU)
 '''
 class video_reader_yuv_pytorch(video_reader):
-    def __init__(self, vidfile, frames=-1, resize_fn=None, resize_height=-1, resize_width=-1, verbose=False):
-        super().__init__(vidfile, frames, resize_fn, resize_height, resize_width, verbose)
+    def __init__(self, vidfile, frames=-1, resize_fn=None, resize_height=-1, resize_width=-1, verbose=False, chroma_upsampling=DEFAULT_CHROMA_UPSAMPLING, chroma_420_sample_loc_type='auto'):
+        super().__init__(vidfile, frames, resize_fn, resize_height, resize_width, verbose, chroma_upsampling=chroma_upsampling, chroma_420_sample_loc_type=chroma_420_sample_loc_type)
 
         y_channel_pixels = int(self.width*self.height)
         self.y_pixels = y_channel_pixels
@@ -373,16 +377,8 @@ class video_reader_yuv_pytorch(video_reader):
         uv = self._np_to_torchfp32(uv, device)
         uv = torch.clip(weight*uv - offset, -0.5, 0.5).reshape(1, 2, self.uv_shape[0], self.uv_shape[1])
 
-        if self.chroma_ss=="420":
-            # TODO: Replace with a proper filter.
-            uv_upscaled = torch.nn.functional.interpolate(uv, scale_factor=2, mode='bilinear')
-        elif self.chroma_ss=="422":
-            # TODO: Replace with a proper filter.
-            uv_upscaled = torch.nn.functional.interpolate(uv, scale_factor=(1,2), mode='bilinear')
-        elif self.chroma_ss=="444":
-            uv_upscaled = uv
-        else:
-            raise RuntimeError( f'Unknown chroma subsampling {self.chroma_ss}' )
+        uv_upscaled = upsample_chroma(uv, self.chroma_ss, method=self.chroma_upsampling, loc_type=self.chroma_420_sample_loc_type,
+                                      out_shape=(self.height, self.width)).clamp(-0.5, 0.5)
 
         # Crop, in case the resolution is odd
         Yuv[...,1:] = uv_upscaled[0,:,:self.height,:self.width].permute(1,2,0)
@@ -403,7 +399,7 @@ The readers are initialized on the first frame access - this allows to pickle an
 '''
 class video_source_video_file(video_source_dm):
 
-    def __init__( self, test_fname, reference_fname, display_photometry='sdr_4k_30', config_paths=[], fps=None, frames=-1, full_screen_resize=None, resize_resolution=None, ffmpeg_cc=False, verbose=False, ignore_framerate_mismatch=False ):
+    def __init__( self, test_fname, reference_fname, display_photometry='sdr_4k_30', config_paths=[], fps=None, frames=-1, full_screen_resize=None, resize_resolution=None, ffmpeg_cc=False, verbose=False, ignore_framerate_mismatch=False, chroma_upsampling=DEFAULT_CHROMA_UPSAMPLING, chroma_420_sample_loc_type='auto' ):
 
         self.fs_width = -1 if full_screen_resize is None else resize_resolution[0]
         self.fs_height = -1 if full_screen_resize is None else resize_resolution[1]
@@ -423,6 +419,8 @@ class video_source_video_file(video_source_dm):
         self.tf_warning = False
         self.fps = fps
         self.ignore_framerate_mismatch = ignore_framerate_mismatch
+        self.chroma_upsampling = chroma_upsampling
+        self.chroma_420_sample_loc_type = chroma_420_sample_loc_type
 
         super().__init__(display_photometry=display_photometry, config_paths=config_paths)
 
@@ -437,8 +435,9 @@ class video_source_video_file(video_source_dm):
 
     def init_readers(self):
         if self.reference_vidr is None:
-            self.reference_vidr = self.reader(self.reference_fname, self.in_frames, resize_fn=self.full_screen_resize, resize_width=self.fs_width, resize_height=self.fs_height, verbose=self.verbose)
-            self.test_vidr = self.reader(self.test_fname, self.in_frames, resize_fn=self.full_screen_resize, resize_width=self.fs_width, resize_height=self.fs_height, verbose=self.verbose)
+            chroma_args = { 'chroma_upsampling': self.chroma_upsampling, 'chroma_420_sample_loc_type': self.chroma_420_sample_loc_type }
+            self.reference_vidr = self.reader(self.reference_fname, self.in_frames, resize_fn=self.full_screen_resize, resize_width=self.fs_width, resize_height=self.fs_height, verbose=self.verbose, **chroma_args)
+            self.test_vidr = self.reader(self.test_fname, self.in_frames, resize_fn=self.full_screen_resize, resize_width=self.fs_width, resize_height=self.fs_height, verbose=self.verbose, **chroma_args)
 
             if self.test_vidr.frames == -1 and self.reference_vidr.frames == -1:
                 logging.error( "Neither test nor reference video contains meta-data with the number of frames. You need to pass '--count-frames' or specify it with '--nframes' argument." )
@@ -467,7 +466,7 @@ class video_source_video_file(video_source_dm):
                     rs_str = f"->[{self.resize_resolution[0]}x{self.resize_resolution[1]}]"
                 if not self.ignore_framerate_mismatch:
                     self.fps = vr.avg_fps if self.fps is None else self.fps
-                    logging.debug(f"  [{vr.src_width}x{vr.src_height}]{rs_str}, colorspace: {vr.color_space}, color transfer: {vr.color_transfer}, fps: {self.fps}, pixfmt: {vr.in_pix_fmt}, frames: {self.frames}" )
+                    logging.debug(f"  [{vr.src_width}x{vr.src_height}]{rs_str}, colorspace: {vr.color_space}, color transfer: {vr.color_transfer}, fps: {self.fps}, pixfmt: {vr.in_pix_fmt}, chroma upsampling: {vr.chroma_upsampling} (chroma_420_sample_loc_type={vr.chroma_420_sample_loc_type}), frames: {self.frames}" )
 
             # if color_space_name=='auto':
             #     if self.test_vidr.color_space=='bt2020nc':
@@ -565,11 +564,12 @@ class video_source_temp_resample_file(video_source_video_file):
 
     max_fps = 166 # upsample to at most this FPS (the default, can be changed with the max_fps argument)
 
-    def __init__( self, test_fname, reference_fname, display_photometry='sdr_4k_30', config_paths=[], frames=-1, full_screen_resize=None, resize_resolution=None, ffmpeg_cc=False, verbose=False, max_fps=None ):
+    def __init__( self, test_fname, reference_fname, display_photometry='sdr_4k_30', config_paths=[], frames=-1, full_screen_resize=None, resize_resolution=None, ffmpeg_cc=False, verbose=False, max_fps=None, chroma_upsampling=DEFAULT_CHROMA_UPSAMPLING, chroma_420_sample_loc_type='auto' ):
         if max_fps:
             self.max_fps = max_fps
         super().__init__(test_fname, reference_fname, display_photometry=display_photometry, config_paths=config_paths, frames=frames, full_screen_resize=full_screen_resize,
-                         resize_resolution=resize_resolution, ffmpeg_cc=ffmpeg_cc, verbose=verbose, ignore_framerate_mismatch=True)
+                         resize_resolution=resize_resolution, ffmpeg_cc=ffmpeg_cc, verbose=verbose, ignore_framerate_mismatch=True,
+                         chroma_upsampling=chroma_upsampling, chroma_420_sample_loc_type=chroma_420_sample_loc_type)
 
 
         super().init_readers()
@@ -849,7 +849,7 @@ Recognize whether the file is an image of video and wraps an appropriate video_s
 class video_source_file(video_source):
 
     # fps==None - auto-detect, fps==0 - image, video otherwise
-    def __init__( self, test_fname, reference_fname, display_photometry='sdr_4k_30', config_paths=[], frames=-1, frame_range=None, fps=None, full_screen_resize=None, resize_resolution=None, preload=False, ffmpeg_cc=False, verbose=False ):
+    def __init__( self, test_fname, reference_fname, display_photometry='sdr_4k_30', config_paths=[], frames=-1, frame_range=None, fps=None, full_screen_resize=None, resize_resolution=None, preload=False, ffmpeg_cc=False, verbose=False, chroma_upsampling=DEFAULT_CHROMA_UPSAMPLING, chroma_420_sample_loc_type='auto' ):
         # these extensions switch mode to images instead
         image_extensions = [".png", ".jpg", ".gif", ".bmp", ".jpeg", ".ppm", ".tiff", ".tif", ".dds", ".exr", ".hdr"]
 
@@ -893,7 +893,9 @@ class video_source_file(video_source):
                                 full_screen_resize=full_screen_resize,
                                 resize_resolution=resize_resolution,
                                 ffmpeg_cc=ffmpeg_cc,
-                                verbose=verbose )
+                                verbose=verbose,
+                                chroma_upsampling=chroma_upsampling,
+                                chroma_420_sample_loc_type=chroma_420_sample_loc_type )
 
     # Return (height, width, frames) tuple with the resolution and
     # the length of the video clip.
