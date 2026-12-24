@@ -10,6 +10,8 @@
 * Added: added spatial padding options
 * Fixed: new rule for the number of frames processed at once on a GPU: blocks are no larger than needed to fully utilize the GPU, no tensor exceeds 2 GiB (which caused incorrect results on GPUs with very large memory, e.g., AMD MI355X), video decoding runs in parallel with the processing of a block, and the metric retries with smaller blocks when it runs out of GPU memory. Added `--block-frames` argument.
 * `lpyr_min_freq` (the lowest frequency band of the pyramid) is read from `cvvdp_parameters.json` (default 0.2 cpd).
+* Added: `"colorspace": "auto"` in `display_models.json` detects the color space of each video from its metadata (`sRGB` for images, `BT.709-linear` for OpenEXR/HDR images); an error is shown if it cannot be detected for a video file; `.yuv`/`.mat` files and arrays are assumed to be `sRGB`. Added `BT.2020`, `BT.601-525` and `BT.601-625` color spaces and fixed the `XYZ2*` matrices of `Display P3 Apple`. `cvvdp` now exits with a non-zero code on errors. 
+* Added `--source-colorspace` to override the colour space of the display model.
 
 # v0.5.9 (?)
 * Fixed: 4:2:0 and 4:2:2 chroma is upsampled according to the chroma sample location. For 4:2:0, `--chroma-420-sample-loc-type` (H.273 Chroma420SampleLocType, 0-5) is taken from the stream, 0 by default; 4:2:2 chroma is always co-sited with the even luma columns. Previously, chroma was assumed to be centred, which shifted the chroma of H.264/HEVC (type 0) content by half a pixel.

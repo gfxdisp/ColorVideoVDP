@@ -144,6 +144,7 @@ class video_reader:
         self.src_height = self.height
         self.color_space = video_stream['color_space'] if ('color_space' in video_stream) else 'unknown'
         self.color_transfer = video_stream['color_transfer'] if ('color_transfer' in video_stream) else 'unknown'
+        self.color_primaries = video_stream.get('color_primaries', 'unknown')
         self.in_pix_fmt = video_stream['pix_fmt']
         self.chroma_upsampling = chroma_upsampling
         self.chroma_location = video_stream.get('chroma_location', 'unspecified')
@@ -392,6 +393,48 @@ def safe_floor(x):
     return x_f if (x-x_f)<(1-1e-6) else x_f+1
 
 
+# Transfer functions (ffprobe's color_transfer) of SDR video. They are all modelled by the sRGB EOTF, as for the BT.709 colour space.
+_SDR_TRANSFER = ['bt709', 'smpte170m', 'bt470bg', 'bt470m', 'bt2020-10', 'bt2020-12', 'iec61966-2-1', 'gamma22']
+
+# Colour primaries (ffprobe's color_primaries) -> the name of the SDR colour space in color_spaces.json
+_SDR_COLORSPACE = { 'bt709': 'BT.709', 'bt2020': 'BT.2020', 'smpte170m': 'BT.601-525', 'smpte240m': 'BT.601-525', 'bt470bg': 'BT.601-625', 'smpte432': 'Display P3 Apple' }
+
+def detect_video_colorspace(vidr):
+    """
+    Return the name of the colour space (from color_spaces.json) of a video, detected from its metadata
+    (color_transfer, color_primaries and color_space, as reported by ffprobe). Raise vq_exception if the colour
+    space cannot be detected. Used when the display model has "colorspace": "auto".
+    """
+    unknown = ('unknown', 'unspecified', 'reserved', None, '')
+    transfer = getattr(vidr, 'color_transfer', None)
+    primaries = getattr(vidr, 'color_primaries', None)
+    matrix = getattr(vidr, 'color_space', None)
+
+    if primaries in unknown:
+        # Missing primaries: guess them from the matrix coefficients or the transfer function
+        if matrix in ('bt2020nc', 'bt2020c') or transfer in ('bt2020-10', 'bt2020-12'):
+            primaries = 'bt2020'
+        elif matrix == 'bt709' or transfer == 'bt709':
+            primaries = 'bt709'
+
+    if transfer in ('smpte2084', 'arib-std-b67'):
+        if primaries in unknown or primaries == 'bt2020':
+            return 'BT.2020-PQ' if transfer == 'smpte2084' else 'BT.2020-HLG'
+    elif transfer in _SDR_TRANSFER:
+        if primaries in _SDR_COLORSPACE:
+            return _SDR_COLORSPACE[primaries]
+
+    fname = getattr(vidr, 'fname', '')
+    raise vq_exception( f"Cannot auto-detect the colour space of '{fname}' (color_transfer: {getattr(vidr, 'color_transfer', None)}, "
+                        f"color_primaries: {getattr(vidr, 'color_primaries', None)}, color_space: {matrix}). "
+                        "Specify the colour space with --source-colorspace (e.g. --source-colorspace BT.709), or use a display model with an explicit \"colorspace\" instead of \"auto\"." )
+
+# Return the name of the colour space (from color_spaces.json) of an image, based on its file extension
+def detect_image_colorspace(fname):
+    ext = os.path.splitext(fname)[1].lower()
+    return 'BT.709-linear' if ext in ('.exr', '.hdr') else 'sRGB'
+
+
 
 '''
 Use ffmpeg to read video frames, one by one.
@@ -433,6 +476,18 @@ class video_source_video_file(video_source_dm):
         self.init_readers()
         return self.frames
 
+    # If the display model has the colour space 'auto', detect it from the metadata of the videos
+    def _resolve_auto_colorspace(self):
+        # .yuv files have no colour metadata - the colour space falls back to sRGB in apply_dm_and_color_transform()
+        if self.has_auto_colorspace() and self.reader is not video_reader_yuv:
+            self.resolve_auto_colorspace( lambda is_test: detect_video_colorspace(self.test_vidr if is_test else self.reference_vidr),
+                                          self.test_fname, self.reference_fname )
+
+    def set_display_photometry(self, display_photometry, config_paths=[] ):
+        super().set_display_photometry(display_photometry, config_paths=config_paths)
+        if getattr(self, 'reference_vidr', None) is not None: # The readers are already open, otherwise this is done in init_readers()
+            self._resolve_auto_colorspace()
+
     def init_readers(self):
         if self.reference_vidr is None:
             chroma_args = { 'chroma_upsampling': self.chroma_upsampling, 'chroma_420_sample_loc_type': self.chroma_420_sample_loc_type }
@@ -468,12 +523,6 @@ class video_source_video_file(video_source_dm):
                     self.fps = vr.avg_fps if self.fps is None else self.fps
                     logging.debug(f"  [{vr.src_width}x{vr.src_height}]{rs_str}, colorspace: {vr.color_space}, color transfer: {vr.color_transfer}, fps: {self.fps}, pixfmt: {vr.in_pix_fmt}, chroma upsampling: {vr.chroma_upsampling} (chroma_420_sample_loc_type={vr.chroma_420_sample_loc_type}), frames: {self.frames}" )
 
-            # if color_space_name=='auto':
-            #     if self.test_vidr.color_space=='bt2020nc':
-            #         color_space_name="BT.2020"
-            #     else:
-            #         color_space_name="sRGB"
-
             # Check whether the dimensions of test and reference video matches. If not, raise an exception.
             # With full-screen resize, both videos are resized to the same resolution, so they can differ.
             if not self.full_screen_resize and (self.test_vidr.src_width != self.reference_vidr.src_width or self.test_vidr.src_height != self.reference_vidr.src_height):
@@ -481,6 +530,8 @@ class video_source_video_file(video_source_dm):
 
             if not self.ignore_framerate_mismatch and self.test_vidr.avg_fps != self.reference_vidr.avg_fps:
                 raise vq_exception(f"Test and reference videos have different frame rates: test is {self.test_vidr.avg_fps} fps, reference is {self.reference_vidr.avg_fps} fps. Pass `--temp-resample` to resample to a common frame rate." )
+
+            self._resolve_auto_colorspace()
 
             # dm_photometry is either a single display model or a (test, reference) tuple of display models
             dm_test, dm_ref = self.dm_photometry if isinstance(self.dm_photometry, tuple) else (self.dm_photometry, self.dm_photometry)
@@ -643,6 +694,8 @@ class video_source_image_frames(video_source_dm):
 
     def __init__( self, test_fname, reference_fname, fps=0, frame_range=None, display_photometry='sdr_4k_30', config_paths=[], full_screen_resize=None, resize_resolution=None, verbose=False ):
 
+        self.in_test_fname = test_fname
+        self.in_reference_fname = reference_fname
         super().__init__(display_photometry=display_photometry, config_paths=config_paths)
 
         if not fps:
@@ -690,6 +743,13 @@ class video_source_image_frames(video_source_dm):
             self.frame_range = frame_range[0:frame_count]
             self.ff_name = self.test_fname.format(self.frame_range[0])
 
+
+    def set_display_photometry(self, display_photometry, config_paths=[] ):
+        super().set_display_photometry(display_photometry, config_paths=config_paths)
+        # If the display model has the colour space 'auto', set it from the file extension
+        if self.has_auto_colorspace():
+            self.resolve_auto_colorspace( lambda is_test: detect_image_colorspace(self.in_test_fname if is_test else self.in_reference_fname),
+                                          self.in_test_fname, self.in_reference_fname )
 
     def convert_c2python_format_str( self, str ):
         if not hasattr( self, 'format_re' ):

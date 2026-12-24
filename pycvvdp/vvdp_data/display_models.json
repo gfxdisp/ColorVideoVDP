@@ -2,6 +2,18 @@
 {
   "standard_4k": {
     "name": "30-inch 4K monitor, peak luminance 200 cd/m^2, viewed under office light levels (250 lux), seen from 2 x display height", 
+    "colorspace": "sRGB",
+    "resolution": [3840, 2160], 
+    "viewing_distance_meters":  0.7472,  
+    "diagonal_size_inches": 30,   
+    "max_luminance": 200,   
+    "contrast": 1000,
+    "E_ambient": 250,
+    "source": "none" },
+
+  "standard_4k_sdr": {
+    "name": "30-inch 4K monitor, peak luminance 200 cd/m^2, viewed under office light levels (250 lux), seen from 2 x display height", 
+    "colorspace": "sRGB",
     "resolution": [3840, 2160], 
     "viewing_distance_meters":  0.7472,  
     "diagonal_size_inches": 30,   
@@ -226,8 +238,9 @@
   },
 
   "lg_oled_2017_hdr": {
-    "name": "LG OLED 2017 HDR", 
-    "resolution": [3840, 2160], 
+    "name": "LG OLED 2017 HDR",
+    "colorspace": "BT.2020-PQ",
+    "resolution": [3840, 2160],
     "viewing_distance_inches":  101, 
     "diagonal_size_inches": 64.5, 
     "max_luminance": 754,   

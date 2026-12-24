@@ -236,9 +236,33 @@ class video_source_dm( video_source ):
             dp = self._init_photometry( display_photometry, config_paths=config_paths )
             self.dm_photometry = (dp, dp)
 
+    def has_auto_colorspace(self):
+        return any( dm.is_colorspace_auto() for dm in self.dm_photometry )
+
+    """
+    Replace the display models with the colour space 'auto' with their copies that use the colour space detected for the content.
+    detect_fn(is_test) - returns the name of the colour space (from color_spaces.json) of the test (is_test=True) or reference
+    content. It should raise vq_exception if the colour space cannot be detected. It is called only when needed.
+    """
+    def resolve_auto_colorspace(self, detect_fn, test_name="", ref_name="", log_level=logging.INFO):
+        resolved = []
+        for is_test, dm, fname in ((True, self.dm_photometry[0], test_name), (False, self.dm_photometry[1], ref_name)):
+            if dm.is_colorspace_auto():
+                cs = detect_fn(is_test)
+                if log_level is not None:
+                    logging.log( log_level, f"{'Test' if is_test else 'Reference'} '{fname}': auto-detected colour space {cs}" )
+                dm = dm.with_colorspace(cs)
+            resolved.append(dm)
+        self.dm_photometry = tuple(resolved)
+
     def apply_dm_and_color_transform(self, frame, target_colorspace, is_test):
 
         pm_idx = 0 if is_test else 1
+        if self.dm_photometry[pm_idx].is_colorspace_auto():
+            # The colour space was not detected (video and image files do it when opened), as the content has no
+            # metadata (arrays, .mat or .yuv files). Assume sRGB, as for the display models without a colour space before v0.6.0.
+            logging.debug( f"Colour space 'auto' cannot be detected for {type(self).__name__}; assuming sRGB" )
+            self.resolve_auto_colorspace( lambda is_test: 'sRGB', log_level=None )
         I = self.dm_photometry[pm_idx].source_2_target_colorspace(frame, target_colorspace)
 
         self.check_if_valid(I, target_colorspace)

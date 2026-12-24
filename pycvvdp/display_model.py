@@ -1,4 +1,5 @@
 from abc import abstractmethod
+import copy
 import torch
 import math
 import logging
@@ -107,9 +108,24 @@ def hlg2lin( rgb, gamma ):
 
 class vvdp_display_photometry:
 
+    # source_colorspace - the name of a colour space from color_spaces.json, or 'auto'. With 'auto', the colour space
+    #          is detected for each input file from its metadata (see video_source_dm.resolve_auto_colorspace).
     def __init__( self, source_colorspace='sRGB', config_paths=[] ):
+        self.config_paths = config_paths
+        self._set_colorspace( source_colorspace )
 
-        colorspaces_file = utils.config_files.find( "color_spaces.json", config_paths )
+    def _set_colorspace( self, source_colorspace ):
+        if hasattr(self, "rgb2xyz"): # Remove the cached tensor of the previous colour space
+            del self.rgb2xyz
+        if hasattr(self, "rgb2xyz_list"):
+            del self.rgb2xyz_list
+
+        self.source_colorspace = source_colorspace
+        if source_colorspace == 'auto':
+            self.EOTF = 'auto'
+            return
+
+        colorspaces_file = utils.config_files.find( "color_spaces.json", self.config_paths )
         colorspaces = utils.json2dict(colorspaces_file)
 
         if not source_colorspace in colorspaces:
@@ -118,7 +134,17 @@ class vvdp_display_photometry:
         if 'RGB2X' in colorspaces[source_colorspace]: # luminance will not have colour space primaries
             self.rgb2xyz_list = [colorspaces[source_colorspace]['RGB2X'], colorspaces[source_colorspace]['RGB2Y'], colorspaces[source_colorspace]['RGB2Z'] ]
         self.EOTF = colorspaces[source_colorspace]['EOTF']
-        self.source_colorspace = source_colorspace
+
+    # True if the colour space is 'auto' and has not been detected yet
+    def is_colorspace_auto( self ):
+        return getattr(self, 'source_colorspace', None) == 'auto' # Subclasses may not call vvdp_display_photometry.__init__
+
+    # Return a copy of this display model with the colour space `source_colorspace` (from color_spaces.json).
+    # Used to resolve the 'auto' colour space for a given input file.
+    def with_colorspace( self, source_colorspace ):
+        dm = copy.copy(self)
+        dm._set_colorspace( source_colorspace )
+        return dm
 
 
     # Transforms gamma-encoded pixel values V, which must be in the range
@@ -203,6 +229,10 @@ class vvdp_display_photometry:
     # the colorimetric values of light emitted from the display and then into the target color
     # space used by a metric.
     def source_2_target_colorspace(self, I_src, target_colorspace):
+
+        if self.is_colorspace_auto():
+            name = getattr(self, 'short_name', getattr(self, 'name', None))
+            raise vq_exception( f"The colour space 'auto' of the display model '{name}' could not be detected for this input (auto-detection works only for video and image files). Specify the colour space with --source-colorspace (e.g. --source-colorspace sRGB), or set \"colorspace\" of the display model explicitly (in Python: display_photometry.with_colorspace('sRGB'))." )
 
         if target_colorspace in ['display_encoded_01', 'display_encoded_dmax', 'display_encoded_100nit']: # if a display-encoded frame is requested
 
@@ -296,9 +326,8 @@ class vvdp_display_photo_eotf(vvdp_display_photometry):
     # Copyright (c) 2010-2022, Rafal Mantiuk
     def __init__( self, Y_peak, contrast = 1000, source_colorspace='sRGB', EOTF=None, E_ambient = 0, k_refl = 0.005, exposure=1, name=None, config_paths=[] ):
 
+        self.EOTF_override = EOTF
         super().__init__(source_colorspace=source_colorspace, config_paths=config_paths)
-        if not EOTF is None:
-            self.EOTF = EOTF
 
         self.Y_peak = Y_peak
         self.contrast = contrast
@@ -306,6 +335,12 @@ class vvdp_display_photo_eotf(vvdp_display_photometry):
         self.k_refl = k_refl
         self.name = name
         self.exposure = exposure
+
+    def _set_colorspace( self, source_colorspace ):
+        super()._set_colorspace( source_colorspace )
+        # The EOTF passed to the constructor overrides the EOTF of the colour space (also when it is detected with 'auto')
+        if not self.EOTF_override is None and not self.is_colorspace_auto():
+            self.EOTF = self.EOTF_override
 
     # Say whether the input frame is display-encoded. False if it is linear.
     def is_input_display_encoded(self):
@@ -378,6 +413,7 @@ class vvdp_display_photo_eotf(vvdp_display_photometry):
 
         logging.info( 'Photometric display model: {}'.format(self.name) )
         logging.info( '  Peak luminance: {} cd/m^2'.format(self.Y_peak) )
+        logging.info( '  Colour space: {}'.format(self.source_colorspace) )
         logging.info( '  EOTF: {}'.format(self.EOTF) )
         logging.info( '  Contrast - theoretical: {}:1'.format( round(self.contrast) ) )
         logging.info( '  Contrast - effective: {}:1'.format( round(self.Y_peak/(Y_black+Y_refl)) ) )

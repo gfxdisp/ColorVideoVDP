@@ -105,6 +105,7 @@ def parse_args(arg_list=None):
     parser.add_argument("--result", type=str, default=None, help="write metric prediction results to a CSV file passed as an argument.")
     parser.add_argument("-c", "--config-paths", type=str, nargs='+', default=[], help="One or more paths to configuration files or directories. The main configurations files are `display_models.json`, `color_spaces.json` and `cvvdp_parameters.json`. The file name must start as the name of the original config file.")
     parser.add_argument("-d", "--display", type=str, nargs='+', default=["standard_4k"], help="one or two display names, e.g. 'HTC Vive', or ? to print the list of models. If two are given, the first is used for the test and the second for the reference.")
+    parser.add_argument("--source-colorspace", type=str, nargs='+', default=None, help="one or two colour space names from color_spaces.json (e.g. sRGB, BT.709, BT.2020, BT.2020-PQ, BT.709-linear) or 'auto'. Overrides the \"colorspace\" field of the display model(s). If two are given, the first is used for the test and the second for the reference content.")
     parser.add_argument("-n", "--nframes", type=int, default=-1, help="the number of video frames you want to compare")
     parser.add_argument("--count-frames", action='store_true', default=False, help="Use accurate method to count frames in a video. Slower but accurate. Use if you see frame read errors.")
     parser.add_argument("-f", "--full-screen-resize", choices=['bilinear', 'bicubic', 'nearest', 'area'], default=None, help="Both test and reference videos will be resized to match the full resolution of the display. Currently works only with videos.")
@@ -136,6 +137,21 @@ def parse_args(arg_list=None):
         parser.error("--display/-d accepts either one or two values.")
 
     return args
+
+# Return the display model(s) `display_photometry` with the colour space(s) replaced by `colorspaces` (a list of one or two names)
+def override_source_colorspace(display_photometry, colorspaces, config_paths):
+    if len(colorspaces) > 2:
+        raise vq_exception( "Pass one or two colour spaces with --source-colorspace (for the test and the reference content)." )
+    colorspaces_file = utils.config_files.find( "color_spaces.json", config_paths )
+    available = utils.json2dict(colorspaces_file).keys()
+    for cs in colorspaces:
+        if cs != 'auto' and cs not in available:
+            raise vq_exception( f"Unknown colour space '{cs}' passed with --source-colorspace. The colour spaces in '{colorspaces_file}' are: {', '.join(available)}, or 'auto'." )
+    cs_test, cs_ref = (colorspaces[0], colorspaces[-1])
+    dm_test, dm_ref = display_photometry if isinstance(display_photometry, tuple) else (display_photometry, display_photometry)
+    if cs_test == cs_ref and dm_test is dm_ref:
+        return dm_test.with_colorspace(cs_test)
+    return (dm_test.with_colorspace(cs_test), dm_ref.with_colorspace(cs_ref))
 
 def run_on_args(args):
     if args.quiet:
@@ -225,6 +241,9 @@ def run_on_args(args):
         display_photometry = (pycvvdp.vvdp_display_photometry.load(args.display[0], config_paths=args.config_paths), pycvvdp.vvdp_display_photometry.load(args.display[1], config_paths=args.config_paths))
     else:
         display_photometry = pycvvdp.vvdp_display_photometry.load(args.display[0], config_paths=args.config_paths)
+
+    if args.source_colorspace:
+        display_photometry = override_source_colorspace(display_photometry, args.source_colorspace, args.config_paths)
 
     if args.pix_per_deg is None:
         display_geometry = pycvvdp.vvdp_display_geometry.load(args.display[0], config_paths=args.config_paths)
@@ -401,6 +420,7 @@ def main():
             logging.error( str(ex) )
             if args.debug:
                 traceback.print_exc()
+            sys.exit(1)
 
 if __name__ == '__main__':
     main()
