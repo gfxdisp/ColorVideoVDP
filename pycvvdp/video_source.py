@@ -5,6 +5,7 @@ import logging
 from torch import Tensor
 import pycvvdp.utils as utils
 from pycvvdp.display_model import vvdp_display_photometry
+from pycvvdp.vq_exception import vq_exception
 
 #from pycvvdp.colorspace import ColorTransform
 
@@ -110,6 +111,17 @@ class video_source_filter(video_source):
         return self.vs.get_reference_frame(frame, device, colorspace)
 
 
+
+
+def clip_frame_range( frame_range, frame_count, name="" ):
+    """
+    Clip a range of frames (--frames, a Python range) to the frames available in a video with frame_count frames.
+    Raise vq_exception if no frames are selected.
+    """
+    clipped = range(frame_range.start, min(frame_range.stop, frame_count), frame_range.step)
+    if len(clipped) == 0:
+        raise vq_exception( f"The range of frames (--frames) starting at frame {frame_range.start} selects no frames of '{name}', which has {frame_count} frames (numbered from 0 to {frame_count-1})." )
+    return clipped
 
 
 def fit_resize_resolution( src_w, src_h, resize_resolution, name="" ):

@@ -105,14 +105,14 @@ def parse_args(arg_list=None):
     parser.add_argument("--result", type=str, default=None, help="write metric prediction results to a CSV file passed as an argument.")
     parser.add_argument("-c", "--config-paths", type=str, nargs='+', default=[], help="One or more paths to configuration files or directories. The main configurations files are `display_models.json`, `color_spaces.json` and `cvvdp_parameters.json`. The file name must start as the name of the original config file.")
     parser.add_argument("-d", "--display", type=str, default="standard_4k", help="display name, e.g. 'HTC Vive', or ? to print the list of models.")
-    parser.add_argument("-n", "--nframes", type=int, default=-1, help="the number of video frames you want to compare")
+    parser.add_argument("--frames", type=str, default=None, help='Range of frames specified as first:step:last, first:last, or first: (Matlab notation). Frames are counted from 0 and the last frame is included. Works with videos (including .yuv files) and image frames, but not with --temp-resample. When the last frame is not given, at most frame 10000 is used.')
+    parser.add_argument("-n", "--nframes", type=int, default=-1, help="[Depreciated, use --frames instead] The number of video frames you want to compare")
     parser.add_argument("--count-frames", action='store_true', default=False, help="Use accurate method to count frames in a video. Slower but accurate. Use if you see frame read errors.")
     parser.add_argument("-f", "--full-screen-resize", choices=['bilinear', 'bicubic', 'nearest', 'area', 'none'], default=None, help="Both test and reference videos will be resized to match the full resolution of the display (works with videos and images). Overrides \"full_screen_resize\" of the display model; pass 'none' to disable the resizing set in the display model.")
     parser.add_argument("-m", "--metric", choices=available_metrics, nargs='+', default=['cvvdp'], help='Select which metric(s) to run')
     parser.add_argument("--temp-padding", choices=['replicate', 'symmetric'], default='replicate', help='How to pad the video in the time domain (for the temporal filters). "replicate" - repeat the first frame. "symmetric" - mirror the first frames.')
     parser.add_argument("--pix-per-deg", type=float, default=None, help='Overwrite display geometry and use the provided pixels per degree value.')
     parser.add_argument("--fps", type=float, default=None, help='Frames per second. It will overwrite frame rate stored in the video file. Required when passing an array of image files.')
-    parser.add_argument("--frames", type=str, default=None, help='Range of frames specified as first:step:last, first:last, or first: (Matlab notation). Currently works only with frames provided as images. When the last frame is not given, at most frame 10000 is used.')
     parser.add_argument("--gpu-mem", type=float, default=None, help='How much GPU memory can we use in GB. Use if CUDA reports out of mem errors, or you want to run multiple instances at the same time.')
     parser.add_argument("-q", "--quiet", action='store_true', default=False, help="Do not print any information but the final JOD value. Warning message will be still printed.")
     parser.add_argument("-v", "--verbose", action='store_true', default=False, help="Print out extra information.")
@@ -168,6 +168,10 @@ def run_on_args(args):
             frame_range = range(sn[0],(sn[2]+1),sn[1])
         elif len(ss) <= 2:
             frame_range = range(sn[0],(sn[1]+1))
+
+        if args.temp_resample>=0:
+            logging.error( "--frames cannot be used with --temp-resample." )
+            sys.exit(1)
 
 
 

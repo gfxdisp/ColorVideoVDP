@@ -115,6 +115,12 @@ The same as above, but use only frames 10, 12, 14, ... Use Matlab's range notati
 cvvdp --test test_frame_%05d.png --ref reference_frame_%05d.png --display standard_4k --fps 30 --frames 10:2:
 ```
 
+`--frames` works also with video files (including `.yuv`), but not with `--temp-resample`. Frames are numbered from 0 and the last frame is included. For example, compare frames 10, 12, ..., 50 of two videos:
+```bash
+cvvdp --test test.mp4 --ref reference.mp4 --display standard_fhd --frames 10:2:50
+```
+`--nframes` limits the number of the selected frames further.
+
 Compare two HDR video files. Note that a display model with the right EOTF must be used.
 ```bash
 cvvdp --test test_hdr_video.mp4 --ref reference_hdr_video.mp4 --display standard_hdr_pq

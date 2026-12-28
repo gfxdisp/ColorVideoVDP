@@ -19,7 +19,7 @@ from pycvvdp.vq_exception import vq_exception
 
 logger = logging.getLogger(__name__)
 from pycvvdp.video_source import (
-    video_source_dm, video_source_array, numpy2torch_frame, video_source, reshuffle_dims, fit_resize_resolution)
+    video_source_dm, video_source_array, numpy2torch_frame, video_source, reshuffle_dims, fit_resize_resolution, clip_frame_range)
 from pycvvdp.video_source_yuv import video_reader_yuv
 from pycvvdp.chroma_upsampling import upsample_chroma, resolve_chroma_420_sample_loc_type, DEFAULT_CHROMA_UPSAMPLING
 
@@ -115,9 +115,10 @@ class video_reader:
 
     prefetch_frames = 4  # How many frames to decode ahead
 
-    def __init__(self, vidfile, frames=-1, resize_fn=None, resize_height=-1, resize_width=-1, verbose=False, chroma_upsampling=DEFAULT_CHROMA_UPSAMPLING, chroma_420_sample_loc_type='auto', preserve_aspect_ratio=False):
+    def __init__(self, vidfile, frames=-1, resize_fn=None, resize_height=-1, resize_width=-1, verbose=False, chroma_upsampling=DEFAULT_CHROMA_UPSAMPLING, chroma_420_sample_loc_type='auto', preserve_aspect_ratio=False, frame_range=None):
 
         self._frame_queue = None
+        self.frame_range = frame_range
         self._eof = False
 
         if not os.path.isfile(vidfile):
@@ -166,6 +167,12 @@ class video_reader:
             else:
                 frames_in_vstream = -1 # Unspecified number of frames
 
+        # Select a range of frames (--frames). The selection is done with an ffmpeg filter in _apply_frame_range()
+        if self.frame_range is not None:
+            if frames_in_vstream != -1:
+                self.frame_range = clip_frame_range(self.frame_range, frames_in_vstream, vidfile)
+            frames_in_vstream = len(self.frame_range) # Upper bound if the number of frames is unknown
+
         if frames<0:
             self.frames = frames_in_vstream
         else:
@@ -188,7 +195,7 @@ class video_reader:
             self.bpp = 3 # bytes per pixel
             self.dtype = np.uint8
 
-        stream = ffmpeg.input(vidfile)
+        stream = self._apply_frame_range(ffmpeg.input(vidfile))
         if (resize_fn is not None) and (resize_width!=self.width or resize_height!=self.height):
             resize_mode = resize_fn if resize_fn != 'nearest' else 'neighbor'
             stream = ffmpeg.filter(stream, 'scale', resize_width, resize_height, flags=resize_mode)
@@ -204,6 +211,19 @@ class video_reader:
         stream = ffmpeg.output(stream, 'pipe:', format='rawvideo', pix_fmt=out_pix_fmt).global_args( '-loglevel', log_level )
         #.global_args('-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda') - no effect on decoding speed
         self.process = ffmpeg.run_async(stream, pipe_stdout=True)
+
+    # Add ffmpeg filters that select the frames from self.frame_range (first:step:last)
+    def _apply_frame_range(self, stream):
+        fr = self.frame_range
+        if fr is None:
+            return stream
+        # trim also stops decoding after the last selected frame
+        stream = ffmpeg.filter(stream, 'trim', start_frame=fr.start, end_frame=fr[-1]+1)
+        if fr.step > 1:
+            stream = ffmpeg.filter(stream, 'select', f'not(mod(n,{fr.step}))')
+        # Renumber timestamps so that the (constant frame rate) rawvideo output does not duplicate frames to fill the gaps
+        stream = ffmpeg.filter(stream, 'setpts', 'N/FRAME_RATE/TB')
+        return stream
 
     # Started on the first read, as subclasses may change frame_bytes after _setup_ffmpeg
     def _start_prefetch(self):
@@ -279,8 +299,8 @@ class video_reader:
 Decode frames to Yuv, perform upsampling and color conversion with pytorch (on the GPU)
 '''
 class video_reader_yuv_pytorch(video_reader):
-    def __init__(self, vidfile, frames=-1, resize_fn=None, resize_height=-1, resize_width=-1, verbose=False, chroma_upsampling=DEFAULT_CHROMA_UPSAMPLING, chroma_420_sample_loc_type='auto', preserve_aspect_ratio=False):
-        super().__init__(vidfile, frames, resize_fn, resize_height, resize_width, verbose, chroma_upsampling=chroma_upsampling, chroma_420_sample_loc_type=chroma_420_sample_loc_type, preserve_aspect_ratio=preserve_aspect_ratio)
+    def __init__(self, vidfile, frames=-1, resize_fn=None, resize_height=-1, resize_width=-1, verbose=False, chroma_upsampling=DEFAULT_CHROMA_UPSAMPLING, chroma_420_sample_loc_type='auto', preserve_aspect_ratio=False, frame_range=None):
+        super().__init__(vidfile, frames, resize_fn, resize_height, resize_width, verbose, chroma_upsampling=chroma_upsampling, chroma_420_sample_loc_type=chroma_420_sample_loc_type, preserve_aspect_ratio=preserve_aspect_ratio, frame_range=frame_range)
 
         y_channel_pixels = int(self.width*self.height)
         self.y_pixels = y_channel_pixels
@@ -331,7 +351,7 @@ class video_reader_yuv_pytorch(video_reader):
             self.resize_height = resize_height
             self.resize_width = resize_width
 
-        stream = ffmpeg.input(vidfile)
+        stream = self._apply_frame_range(ffmpeg.input(vidfile))
         log_level = 'info' if verbose else 'quiet'
         stream = ffmpeg.output(stream, 'pipe:', format='rawvideo', pix_fmt=out_pix_fmt).global_args( '-loglevel', log_level )
         self.process = ffmpeg.run_async(stream, pipe_stdout=True)
@@ -406,7 +426,7 @@ The readers are initialized on the first frame access - this allows to pickle an
 '''
 class video_source_video_file(video_source_dm):
 
-    def __init__( self, test_fname, reference_fname, display_photometry='sdr_4k_30', config_paths=[], fps=None, frames=-1, full_screen_resize=None, resize_resolution=None, ffmpeg_cc=False, verbose=False, ignore_framerate_mismatch=False, chroma_upsampling=DEFAULT_CHROMA_UPSAMPLING, chroma_420_sample_loc_type='auto' ):
+    def __init__( self, test_fname, reference_fname, display_photometry='sdr_4k_30', config_paths=[], fps=None, frames=-1, full_screen_resize=None, resize_resolution=None, ffmpeg_cc=False, verbose=False, ignore_framerate_mismatch=False, chroma_upsampling=DEFAULT_CHROMA_UPSAMPLING, chroma_420_sample_loc_type='auto', frame_range=None ):
 
         self.fs_width = -1 if full_screen_resize is None else resize_resolution[0]
         self.fs_height = -1 if full_screen_resize is None else resize_resolution[1]
@@ -419,6 +439,7 @@ class video_source_video_file(video_source_dm):
         self.reference_fname = reference_fname
         self.test_fname = test_fname
         self.in_frames = frames
+        self.frame_range = frame_range # Range of frames to read (--frames), selected with an ffmpeg filter
         self.full_screen_resize = full_screen_resize
         self.resize_resolution = resize_resolution
         self.ffmpeg_cc = ffmpeg_cc
@@ -443,11 +464,11 @@ class video_source_video_file(video_source_dm):
         if self.reference_vidr is None:
             chroma_args = { 'chroma_upsampling': self.chroma_upsampling, 'chroma_420_sample_loc_type': self.chroma_420_sample_loc_type }
             # The reference is resized to fit the display while preserving its aspect ratio; the test video is then resized to the same resolution
-            self.reference_vidr = self.reader(self.reference_fname, self.in_frames, resize_fn=self.full_screen_resize, resize_width=self.fs_width, resize_height=self.fs_height, verbose=self.verbose, preserve_aspect_ratio=True, **chroma_args)
+            self.reference_vidr = self.reader(self.reference_fname, self.in_frames, resize_fn=self.full_screen_resize, resize_width=self.fs_width, resize_height=self.fs_height, verbose=self.verbose, preserve_aspect_ratio=True, frame_range=self.frame_range, **chroma_args)
             if self.full_screen_resize is not None:
                 self.fs_width, self.fs_height = self.reference_vidr.resize_width, self.reference_vidr.resize_height
                 self.resize_resolution = (self.fs_width, self.fs_height)
-            self.test_vidr = self.reader(self.test_fname, self.in_frames, resize_fn=self.full_screen_resize, resize_width=self.fs_width, resize_height=self.fs_height, verbose=self.verbose, **chroma_args)
+            self.test_vidr = self.reader(self.test_fname, self.in_frames, resize_fn=self.full_screen_resize, resize_width=self.fs_width, resize_height=self.fs_height, verbose=self.verbose, frame_range=self.frame_range, **chroma_args)
             if self.full_screen_resize is not None:
                 t_ar = self.test_vidr.src_width / self.test_vidr.src_height
                 r_ar = self.reference_vidr.src_width / self.reference_vidr.src_height
@@ -479,9 +500,11 @@ class video_source_video_file(video_source_dm):
                     rs_str = ""
                 else:
                     rs_str = f"->[{self.resize_resolution[0]}x{self.resize_resolution[1]}]"
+                fr = vr.frame_range if hasattr(vr, 'frame_range') else None
+                fr_str = "" if fr is None else f" (selected {fr.start}:{fr.step}:{fr[-1]})"
                 if not self.ignore_framerate_mismatch:
                     self.fps = vr.avg_fps if self.fps is None else self.fps
-                    logging.debug(f"  [{vr.src_width}x{vr.src_height}]{rs_str}, colorspace: {vr.color_space}, color transfer: {vr.color_transfer}, fps: {self.fps}, pixfmt: {vr.in_pix_fmt}, chroma upsampling: {vr.chroma_upsampling} (chroma_420_sample_loc_type={vr.chroma_420_sample_loc_type}), frames: {self.frames}" )
+                    logging.debug(f"  [{vr.src_width}x{vr.src_height}]{rs_str}, colorspace: {vr.color_space}, color transfer: {vr.color_transfer}, fps: {self.fps}, pixfmt: {vr.in_pix_fmt}, chroma upsampling: {vr.chroma_upsampling} (chroma_420_sample_loc_type={vr.chroma_420_sample_loc_type}), frames: {self.frames}{fr_str}" )
 
             # if color_space_name=='auto':
             #     if self.test_vidr.color_space=='bt2020nc':
@@ -926,7 +949,8 @@ class video_source_file(video_source):
                                 ffmpeg_cc=ffmpeg_cc,
                                 verbose=verbose,
                                 chroma_upsampling=chroma_upsampling,
-                                chroma_420_sample_loc_type=chroma_420_sample_loc_type )
+                                chroma_420_sample_loc_type=chroma_420_sample_loc_type,
+                                frame_range=frame_range )
 
     # Return (height, width, frames) tuple with the resolution and
     # the length of the video clip.

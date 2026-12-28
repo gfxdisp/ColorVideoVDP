@@ -5,6 +5,8 @@
 * Changed: full-screen resize (`--full-screen-resize`, `"full_screen_resize"`) preserves the aspect ratio of the video: if it differs from that of the display, the width or height is reduced to fit within the display and a warning is shown. `video_source_yuv_file` now preserves the aspect ratio by default (`retain_aspect_ratio=True`). This changes the predictions for videos whose aspect ratio differs from that of the display.
 * Added: full-screen resize (`--full-screen-resize`, `"full_screen_resize"`) now works also with images and image sequences (it used to report "not implemented").
 * Fixed: `cvvdp` exits with a non-zero code (1) when an error is reported (e.g. a missing file or test and reference images of different resolutions), so that scripts can detect it. In the interactive mode, it continues with the next line.
+* Added: `--frames first:step:last` works also with video files (the frames are selected with an ffmpeg filter, for both the default and `--ffmpeg-cc` readers) and `.yuv` files (`video_reader_yuv`). It cannot be combined with `--temp-resample`.
+* Fixed: `--count-frames` with `.yuv` files resulted in an invalid (negative) number of frames.
 
 # v0.5.8 (19/12/2026)
 * Fixed: bug in the symmetric padding of the Laplacian pyramid
