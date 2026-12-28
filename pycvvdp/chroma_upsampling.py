@@ -49,7 +49,7 @@ DEFAULT_CHROMA_420_SAMPLE_LOC_TYPE = 0
 CHROMA_422_HORIZONTAL_OFFSET = 0.0
 
 CHROMA_UPSAMPLING_METHODS = ['bilinear', 'bicubic', 'lanczos3']
-DEFAULT_CHROMA_UPSAMPLING = 'lanczos3'
+DEFAULT_CHROMA_UPSAMPLING = 'bilinear'
 
 
 def resolve_chroma_420_sample_loc_type(loc_type, stream_location=None):

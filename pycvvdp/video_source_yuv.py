@@ -9,7 +9,7 @@ import torch
 from torch import Tensor
 import numpy as np
 
-from pycvvdp.video_source import video_source_dm, reshuffle_dims
+from pycvvdp.video_source import video_source_dm, reshuffle_dims, fit_resize_resolution
 
 def decode_video_props( fname ):
     vprops = dict()
@@ -243,13 +243,16 @@ This class is compatible with ffmpeg video readers - supports resizing and can b
 """
 class video_reader_yuv(YUVReader):
 
-    def __init__(self, vidfile, frames=-1, resize_fn=None, resize_height=-1, resize_width=-1, verbose=False, chroma_upsampling=DEFAULT_CHROMA_UPSAMPLING, chroma_420_sample_loc_type='auto'):
+    def __init__(self, vidfile, frames=-1, resize_fn=None, resize_height=-1, resize_width=-1, verbose=False, chroma_upsampling=DEFAULT_CHROMA_UPSAMPLING, chroma_420_sample_loc_type='auto', preserve_aspect_ratio=False):
         super().__init__(vidfile)
         self.chroma_upsampling = chroma_upsampling
         self.chroma_420_sample_loc_type = resolve_chroma_420_sample_loc_type(chroma_420_sample_loc_type)
         self.src_width = self.width
         self.src_height = self.height
         self.in_pix_fmt = 'yuv' + self.chroma_ss + 'p'
+        # Reduce the resize resolution so that the aspect ratio of the video is preserved
+        if resize_fn is not None and preserve_aspect_ratio:
+            resize_width, resize_height = fit_resize_resolution(self.src_width, self.src_height, (resize_width, resize_height), vidfile)
         self.resize_fn=resize_fn
         self.resize_width = resize_width
         self.resize_height = resize_height
@@ -274,7 +277,7 @@ class video_reader_yuv(YUVReader):
 
 class video_source_yuv_file(video_source_dm):
 
-    def __init__( self, test_fname, reference_fname, display_photometry='standard_4k', frames=-1, full_screen_resize=None, resize_resolution=None, retain_aspect_ratio=False, verbose=False ):
+    def __init__( self, test_fname, reference_fname, display_photometry='standard_4k', frames=-1, full_screen_resize=None, resize_resolution=None, retain_aspect_ratio=True, verbose=False ):
 
         self.reference_vidr = YUVReader(reference_fname)
         self.test_vidr = YUVReader(test_fname)
@@ -283,14 +286,9 @@ class video_source_yuv_file(video_source_dm):
         self.offset = 0     # Offset for random access of a shorter subsequence
 
         self.full_screen_resize = full_screen_resize
-        if retain_aspect_ratio:
-            h, w = self.test_vidr.height, self.test_vidr.width
-            if h / resize_resolution[1] * resize_resolution[0] <= w:
-                # retain provided width: resize_resolution[0]
-                resize_resolution = (resize_resolution[0], int(resize_resolution[0] / w * h))
-            else:
-                # retain provided height: resize_resolution[1]
-                resize_resolution = (int(resize_resolution[1] / h * w), resize_resolution[1])
+        if retain_aspect_ratio and full_screen_resize is not None:
+            # Reduce the width or height of resize_resolution to preserve the aspect ratio of the video
+            resize_resolution = fit_resize_resolution(self.test_vidr.width, self.test_vidr.height, resize_resolution, test_fname)
 
         self.resize_resolution = resize_resolution
 

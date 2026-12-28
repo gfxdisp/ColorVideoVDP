@@ -1,6 +1,10 @@
 # v0.5.9 (?)
 * Fixed: 4:2:0 and 4:2:2 chroma is upsampled according to the chroma sample location. For 4:2:0, `--chroma-420-sample-loc-type` (H.273 Chroma420SampleLocType, 0-5) is taken from the stream, 0 by default; 4:2:2 chroma is always co-sited with the even luma columns. Previously, chroma was assumed to be centred, which shifted the chroma of H.264/HEVC (type 0) content by half a pixel.
-* Changed: chroma is upsampled with a Lanczos-3 filter instead of bilinear interpolation (`--chroma-upsampling`). This changes the predictions for 4:2:0 and 4:2:2 video.
+* Added: `--chroma-upsampling {bilinear,bicubic,lanczos3}` selects the filter used to upsample 4:2:0 and 4:2:2 chroma. The default is `bilinear`, as in the previous versions.
+* Added: `"full_screen_resize"` field in `display_models.json` (the `full_screen_resize` attribute of `vvdp_display_geometry`), which works as `--full-screen-resize`. The command line option takes precedence; `--full-screen-resize none` disables the resizing set in the display model.
+* Changed: full-screen resize (`--full-screen-resize`, `"full_screen_resize"`) preserves the aspect ratio of the video: if it differs from that of the display, the width or height is reduced to fit within the display and a warning is shown. `video_source_yuv_file` now preserves the aspect ratio by default (`retain_aspect_ratio=True`). This changes the predictions for videos whose aspect ratio differs from that of the display.
+* Added: full-screen resize (`--full-screen-resize`, `"full_screen_resize"`) now works also with images and image sequences (it used to report "not implemented").
+* Fixed: `cvvdp` exits with a non-zero code (1) when an error is reported (e.g. a missing file or test and reference images of different resolutions), so that scripts can detect it. In the interactive mode, it continues with the next line.
 
 # v0.5.8 (19/12/2026)
 * Fixed: bug in the symmetric padding of the Laplacian pyramid

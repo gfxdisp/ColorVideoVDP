@@ -112,6 +112,24 @@ class video_source_filter(video_source):
 
 
 
+def fit_resize_resolution( src_w, src_h, resize_resolution, name="" ):
+    """
+    Return the largest (width, height) that fits within resize_resolution and has the aspect ratio of the
+    source (src_w x src_h). Used by full-screen resize so that the content is not stretched. A warning is
+    logged when the resolution must be reduced.
+    """
+    res_w, res_h = int(resize_resolution[0]), int(resize_resolution[1])
+    if src_w * res_h >= res_w * src_h:
+        # The source is wider (or the same): keep the width
+        w, h = res_w, max(1, round(res_w * src_h / src_w))
+    else:
+        # The source is taller: keep the height
+        w, h = max(1, round(res_h * src_w / src_h)), res_h
+    if (w, h) != (res_w, res_h):
+        what = f"'{name}' " if name else "the content "
+        logging.warning( f"The aspect ratio of {what}({src_w}x{src_h}) differs from that of the display ({res_w}x{res_h}). It is resized to {w}x{h} to preserve the aspect ratio." )
+    return (w, h)
+
 """
 Function for changing the order of dimensions, for example, from "WHC" (width, height, color) to "BCHW" (batch, color, height, width)
 If a dimension is missing in in_dims, it will be added as a singleton dimension

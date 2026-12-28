@@ -29,6 +29,7 @@ Each entry contains the following fields:
 * `viewing_distance_meters` or `viewing_distance_inches` - viewing distance in meters or inches
 * `diagonal_size_inches` or `diagonal_size_meters` - the size of the display diagonal in inches or meters
 * `fov_diagonal` (alternative to the diagonal size) - the diagonal field of view in degrees (e.g. for VR headsets)
+* `full_screen_resize` (optional) - resize both test and reference content to the full resolution of the display, using one of the methods: `bilinear`, `bicubic`, `nearest` or `area`. This has the same effect as the `--full-screen-resize` command line option (it works with videos, images and image sequences). The aspect ratio of the video is preserved: if it differs from that of the display, either the width or the height is reduced to fit within the display and a warning is shown. If the option is passed on the command line, it takes precedence over this field; pass `--full-screen-resize none` to disable the resizing set in the display model. By default, the content is not resized.
 * `max_luminance` - the maximum (peak) luminance in cd/m^2 (or nit)
 * `contrast` - contrast. For 1000:1 contrast, put there 1000. The default is 500.
 * `min_luminance` (alternative to `contrast`) - the black level of the display in cd/m^2

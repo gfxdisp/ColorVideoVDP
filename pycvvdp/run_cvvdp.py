@@ -107,7 +107,7 @@ def parse_args(arg_list=None):
     parser.add_argument("-d", "--display", type=str, default="standard_4k", help="display name, e.g. 'HTC Vive', or ? to print the list of models.")
     parser.add_argument("-n", "--nframes", type=int, default=-1, help="the number of video frames you want to compare")
     parser.add_argument("--count-frames", action='store_true', default=False, help="Use accurate method to count frames in a video. Slower but accurate. Use if you see frame read errors.")
-    parser.add_argument("-f", "--full-screen-resize", choices=['bilinear', 'bicubic', 'nearest', 'area'], default=None, help="Both test and reference videos will be resized to match the full resolution of the display. Currently works only with videos.")
+    parser.add_argument("-f", "--full-screen-resize", choices=['bilinear', 'bicubic', 'nearest', 'area', 'none'], default=None, help="Both test and reference videos will be resized to match the full resolution of the display (works with videos and images). Overrides \"full_screen_resize\" of the display model; pass 'none' to disable the resizing set in the display model.")
     parser.add_argument("-m", "--metric", choices=available_metrics, nargs='+', default=['cvvdp'], help='Select which metric(s) to run')
     parser.add_argument("--temp-padding", choices=['replicate', 'symmetric'], default='replicate', help='How to pad the video in the time domain (for the temporal filters). "replicate" - repeat the first frame. "symmetric" - mirror the first frames.')
     parser.add_argument("--pix-per-deg", type=float, default=None, help='Overwrite display geometry and use the provided pixels per degree value.')
@@ -305,6 +305,12 @@ def run_on_args(args):
             csv.writer(res_fh).writerow( ['test', 'reference'] + [mm.short_name() for mm in metrics] )
 
 
+    # --full-screen-resize takes precedence over "full_screen_resize" of the display model
+    if args.full_screen_resize is not None:
+        full_screen_resize = None if args.full_screen_resize == 'none' else args.full_screen_resize
+    else:
+        full_screen_resize = getattr(display_geometry, 'full_screen_resize', None)
+
     for kk in range( max(N_test, N_ref) ): # For each test and reference pair
         test_file = args.test[min(kk,N_test-1)]
         ref_file = args.ref[min(kk,N_ref-1)]
@@ -322,7 +328,7 @@ def run_on_args(args):
                                                 max_fps=(args.temp_resample if args.temp_resample>0 else None),
                                                 display_photometry=display_photometry,
                                                 config_paths=args.config_paths,
-                                                full_screen_resize=args.full_screen_resize,
+                                                full_screen_resize=full_screen_resize,
                                                 resize_resolution=display_geometry.resolution,
                                                 frames=nframes,
                                                 ffmpeg_cc=args.ffmpeg_cc,
@@ -333,7 +339,7 @@ def run_on_args(args):
                     vs = video_source_file( test_file, ref_file,
                                                 display_photometry=display_photometry,
                                                 config_paths=args.config_paths,
-                                                full_screen_resize=args.full_screen_resize,
+                                                full_screen_resize=full_screen_resize,
                                                 resize_resolution=display_geometry.resolution,
                                                 frames=nframes,
                                                 fps=args.fps,
@@ -416,6 +422,7 @@ def main():
             logging.error( str(ex) )
             if args.debug:
                 traceback.print_exc()
+            sys.exit(1) # Non-zero exit code, so that scripts can detect the error
 
 if __name__ == '__main__':
     main()
