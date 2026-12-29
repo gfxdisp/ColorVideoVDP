@@ -260,7 +260,9 @@ class cvvdp(vq_metric):
         The default order is "BCFHW". The processing can be a bit faster if data is provided in that order.
     frames_per_second - the frame rate of the video, 0 for images.
 
-    The temporal padding (how the frames before the first frame are generated) is set by the `temp_padding` argument of the constructor.
+    The temporal padding (how the frames before the first frame are generated) is set by the `temp_padding` argument of the constructor:
+    "replicate" - repeat the first frame; "symmetric" - mirror the first frames; "valid" - no padding: the first frames (temporal
+    filter length - 1) only initialise the filter and the quality is computed for the remaining frames (`stats['first_frame']`).
     '''
     def predict(self, test_cont, reference_cont, dim_order="BCFHW", frames_per_second=0):
 
@@ -321,9 +323,16 @@ class cvvdp(vq_metric):
 
         no_channels = 2+temp_ch
 
+        # With temp_padding=='valid', the first v0 frames are used only to initialise the temporal filter
+        # and the quality is computed for the remaining N_out frames
+        v0 = self._get_valid_offset(vid_source, N_frames)
+        N_out = N_frames - v0
+        if v0>0:
+            logging.debug( f"temp_padding='valid': the first {v0} frames initialise the temporal filter; the quality is computed for frames {v0}-{N_frames-1} ({N_out} frames)." )
+
         if self.do_heatmap:
             dmap_channels = 1 if self.heatmap == "raw" else 3
-            heatmap = torch.zeros([1,dmap_channels,N_frames,height,width], dtype=torch.float16, device=torch.device('cpu')) # Store heatmap in the CPU memory
+            heatmap = torch.zeros([1,dmap_channels,N_out,height,width], dtype=torch.float16, device=torch.device('cpu')) # Store heatmap in the CPU memory
         else:
             heatmap = None
 
@@ -332,7 +341,7 @@ class cvvdp(vq_metric):
         if self.device.type == 'cuda' and torch.cuda.is_available() and not is_image:
             # GPU utilization is better if we process many frames, but it requires more GPU memory
             pix_cnt = width*height*batch_sz
-            block_N_frames = self.estimate_block_N(pix_cnt, N_frames)
+            block_N_frames = self.estimate_block_N(pix_cnt, N_out)
         else:
             block_N_frames = 1
 
@@ -352,8 +361,8 @@ class cvvdp(vq_metric):
         # sw_buf = [None, None] # Sliding window buffer [test, reference] - stores frames for applying a temporal filter
         # ra_buf = [None, None] # Read-ahead buffer [test, reference]
 
-        for ff in tqdm(range(0, N_frames, block_N_frames), disable=not show_progress_bar):
-            cur_block_N_frames = min(block_N_frames,N_frames-ff) # How many frames in this block?
+        for ff in tqdm(range(0, N_out, block_N_frames), disable=not show_progress_bar):
+            cur_block_N_frames = min(block_N_frames,N_out-ff) # How many frames in this block?
 
             R = self.read_block_of_frames(vid_source, no_channels, fb, block_N_frames, met_colorspace, ff, cur_block_N_frames)
 
@@ -367,7 +376,7 @@ class cvvdp(vq_metric):
                 Q_per_ch_block, heatmap_block = self.process_block_of_frames(R, vid_sz, temp_ch, self.lpyr, is_image)
 
             if Q_per_ch is None:
-                Q_per_ch = torch.zeros((batch_sz,Q_per_ch_block.shape[1], N_frames, Q_per_ch_block.shape[3]), device=self.device)
+                Q_per_ch = torch.zeros((batch_sz,Q_per_ch_block.shape[1], N_out, Q_per_ch_block.shape[3]), device=self.device)
 
             ff_end = ff+Q_per_ch_block.shape[2]
             Q_per_ch[:,:,ff:ff_end,:] = Q_per_ch_block
@@ -381,6 +390,7 @@ class cvvdp(vq_metric):
                     ref_frame = R[:,0, :, :, :]
                     heatmap[:,:,ff:ff_end,...] = visualize_diff_map(heatmap_block, context_image=ref_frame, colormap_type=self.heatmap, use_cpu=self.device.type == 'mps').detach().type(torch.float16).cpu()
 
+        N_frames = N_out # The number of frames for which the quality was computed
         if self.temp_resample: # This may not be needed anymore
             t_end = N_frames/vid_source.get_frames_per_second() # Video duration in s
             t_org = torch.linspace( 0., t_end, N_frames, device=self.device )
@@ -403,6 +413,8 @@ class cvvdp(vq_metric):
         stats['width'] = width
         stats['height'] = height
         stats['N_frames'] = N_frames
+        stats['first_frame'] = v0 # The index of the first frame for which the quality was computed (>0 for temp_padding=='valid')
+        stats['start_time'] = v0/vid_source.get_frames_per_second() if v0>0 else 0. # The time of that frame in seconds
 
         if self.dump_channels:
             self.dump_channels.close()
@@ -422,6 +434,16 @@ class cvvdp(vq_metric):
 
         return (Q_jod.squeeze(), stats)
 
+    # The number of the first frames that are used only to initialise the temporal filter (temp_padding=='valid').
+    # The quality is computed starting from that frame. 0 for other padding types, images and pre-filtered video sources.
+    def _get_valid_offset( self, vid_source, N_frames ):
+        if self.temp_padding != "valid" or N_frames==1 or getattr(vid_source, 'is_temporally_filtered', False):
+            return 0
+        fl = int(self.filter_len)
+        if N_frames < fl:
+            raise vq_exception( f"The video has {N_frames} frames, but temp_padding='valid' requires at least {fl} frames (the length of the temporal filter at {vid_source.get_frames_per_second()} fps). Use 'replicate' or 'symmetric' temporal padding instead." )
+        return fl-1
+
     # Get a positive index of a frame for symmetric padding
     # If a video is too short to match the filter length, it will replicate frames back and forth in a ping-pong manner
     def _get_symmetric_frame_index( self, frame_ind, frame_count ):
@@ -440,6 +462,7 @@ class cvvdp(vq_metric):
         fl = self.filter_len
 
         is_image = (N_frames==1)  # Can run faster on images
+        v0 = self._get_valid_offset(vid_source, N_frames) # Index of the source frame for the output frame 0 (>0 for temp_padding=='valid')
 
         if is_image:
             R = torch.zeros((batch_sz, 6, 1, height, width), device=self.device)
@@ -480,12 +503,21 @@ class cvvdp(vq_metric):
                         # Memory allocated after creating buffers for temporal filters
                         self.sw_buf_allocated = torch.cuda.max_memory_allocated(self.device)
 
+                    if self.temp_padding == "valid":
+                        # No padding: the first fl-1 frames of the video initialise the filter
+                        for fi in range(fl-1):
+                            fb.sw_buf[0][:,:,fi:fi+1,:,:] = vid_source.get_test_frame(fi, device=self.device, colorspace=met_colorspace)
+                            fb.sw_buf[1][:,:,fi:fi+1,:,:] = vid_source.get_reference_frame(fi, device=self.device, colorspace=met_colorspace)
+
                     for fi in range(cur_block_N_frames):
                         ind = fl+fi-1
-                        fb.sw_buf[0][:,:,ind:ind+1,:,:] = vid_source.get_test_frame(ff+fi, device=self.device, colorspace=met_colorspace)
-                        fb.sw_buf[1][:,:,ind:ind+1,:,:] = vid_source.get_reference_frame(ff+fi, device=self.device, colorspace=met_colorspace)
+                        fb.sw_buf[0][:,:,ind:ind+1,:,:] = vid_source.get_test_frame(v0+ff+fi, device=self.device, colorspace=met_colorspace)
+                        fb.sw_buf[1][:,:,ind:ind+1,:,:] = vid_source.get_reference_frame(v0+ff+fi, device=self.device, colorspace=met_colorspace)
 
-                    if self.temp_padding == "replicate":
+                    if self.temp_padding == "valid":
+                        pass # Already initialised above
+
+                    elif self.temp_padding == "replicate":
                         ind = fl-1
                         fb.sw_buf[0][:,:,0:fl-1,:,:] = fb.sw_buf[0][:,:,ind:ind+1,:,:] # Replicate the first frame
                         fb.sw_buf[1][:,:,0:fl-1,:,:] = fb.sw_buf[1][:,:,ind:ind+1,:,:] # Replicate the first frame
@@ -527,8 +559,8 @@ class cvvdp(vq_metric):
                             fb.sw_buf[0][:,:,ind:ind+1,:,:] = fb.ra_buf[0].pop(0)
                             fb.sw_buf[1][:,:,ind:ind+1,:,:] = fb.ra_buf[1].pop(0)
                         else:
-                            fb.sw_buf[0][:,:,ind:ind+1,:,:] = vid_source.get_test_frame(ff+fi, device=self.device, colorspace=met_colorspace)
-                            fb.sw_buf[1][:,:,ind:ind+1,:,:] = vid_source.get_reference_frame(ff+fi, device=self.device, colorspace=met_colorspace)
+                            fb.sw_buf[0][:,:,ind:ind+1,:,:] = vid_source.get_test_frame(v0+ff+fi, device=self.device, colorspace=met_colorspace)
+                            fb.sw_buf[1][:,:,ind:ind+1,:,:] = vid_source.get_reference_frame(v0+ff+fi, device=self.device, colorspace=met_colorspace)
 
                     # Order: test-sustained-Y, ref-sustained-Y, test-rg, ref-rg, test-yv, ref-yv, test-transient-Y, ref-transient-Y
                     # Images do not have the two last channels
@@ -1137,6 +1169,7 @@ class cvvdp(vq_metric):
         dmap /= jod_max
 
         fps = stats['frames_per_second']
+        t0 = stats.get('start_time', 0.) # Time of the first frame in s (>0 for temp_padding=='valid')
         # band_no = Q_per_ch.shape[3]
         frame_no = Q_per_ch.shape[2]
         rho_band = stats['rho_band']
@@ -1161,7 +1194,7 @@ class cvvdp(vq_metric):
             axs[kk].yaxis.set_minor_locator(ticker.MultipleLocator(1.0))
             axs[kk].set_yticklabels(band_labels)
             if kk==(ch_no-1) and not is_image:
-                axs[kk].xaxis.set_major_formatter(lambda x, pos: str(int(x/fps*1000)))
+                axs[kk].xaxis.set_major_formatter(lambda x, pos: str(int(round((t0 + x/fps)*1000))))
                 axs[kk].set_xlabel( 'Time [ms]')
                 axs[kk].xaxis.set_minor_locator(ticker.MultipleLocator(1.0))
             else:
