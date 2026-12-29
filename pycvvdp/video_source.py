@@ -6,6 +6,7 @@ import logging
 from torch import Tensor
 import pycvvdp.utils as utils
 from pycvvdp.display_model import vvdp_display_photometry
+from pycvvdp.vq_exception import vq_exception
 
 #from pycvvdp.colorspace import ColorTransform
 
@@ -117,6 +118,35 @@ class video_source_filter(video_source):
 
 
 
+
+def clip_frame_range( frame_range, frame_count, name="" ):
+    """
+    Clip a range of frames (--frames, a Python range) to the frames available in a video with frame_count frames.
+    Raise vq_exception if no frames are selected.
+    """
+    clipped = range(frame_range.start, min(frame_range.stop, frame_count), frame_range.step)
+    if len(clipped) == 0:
+        raise vq_exception( f"The range of frames (--frames) starting at frame {frame_range.start} selects no frames of '{name}', which has {frame_count} frames (numbered from 0 to {frame_count-1})." )
+    return clipped
+
+
+def fit_resize_resolution( src_w, src_h, resize_resolution, name="" ):
+    """
+    Return the largest (width, height) that fits within resize_resolution and has the aspect ratio of the
+    source (src_w x src_h). Used by full-screen resize so that the content is not stretched. A warning is
+    logged when the resolution must be reduced.
+    """
+    res_w, res_h = int(resize_resolution[0]), int(resize_resolution[1])
+    if src_w * res_h >= res_w * src_h:
+        # The source is wider (or the same): keep the width
+        w, h = res_w, max(1, round(res_w * src_h / src_w))
+    else:
+        # The source is taller: keep the height
+        w, h = max(1, round(res_h * src_w / src_h)), res_h
+    if (w, h) != (res_w, res_h):
+        what = f"'{name}' " if name else "the content "
+        logging.warning( f"The aspect ratio of {what}({src_w}x{src_h}) differs from that of the display ({res_w}x{res_h}). It is resized to {w}x{h} to preserve the aspect ratio." )
+    return (w, h)
 
 """
 Function for changing the order of dimensions, for example, from "WHC" (width, height, color) to "BCHW" (batch, color, height, width)

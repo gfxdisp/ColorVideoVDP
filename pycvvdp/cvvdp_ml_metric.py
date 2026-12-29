@@ -175,6 +175,9 @@ class cvvdp_ml_base(cvvdp):
 
     def extract_features(self, vid_source):
 
+        if self.temp_padding == "valid":
+            raise vq_exception( "temp_padding='valid' is not supported by cvvdp_ml metrics. Use 'replicate' or 'symmetric'." )
+
         vid_sz = vid_source.get_video_size() # H, W, F
         height, width, N_frames = vid_sz
         batch_sz = vid_source.get_batch_size()

@@ -169,6 +169,18 @@
     "source": "https://www.displaymate.com/iPhone_14Pro_ShootOut_1P.htm"
   },
 
+  "iphone_14_pro_vert_full_screen": {
+    "name": "iPhone 14 Pro - Vertical",
+    "resolution": [1170, 2532],
+    "viewing_distance_inches":  20,
+    "diagonal_size_inches": 6.1,
+    "max_luminance": 1025,
+    "min_luminance": 0.0004,
+    "E_ambient": 250,
+    "full_screen_resize": "bicubic",
+    "source": "https://www.displaymate.com/iPhone_14Pro_ShootOut_1P.htm"
+  },
+
   "iphone_14_pro_hdr": {
     "name": "iPhone 14 Pro HDR - Horizontal",
     "colorspace": "BT.2020-HLG",

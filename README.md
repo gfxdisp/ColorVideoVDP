@@ -123,6 +123,12 @@ The same as above, but use only frames 10, 12, 14, ... Use Matlab's range notati
 cvvdp --test test_frame_%05d.png --ref reference_frame_%05d.png --display standard_4k --fps 30 --frames 10:2:
 ```
 
+`--frames` works also with video files (including `.yuv`), but not with `--temp-resample`. Frames are numbered from 0 and the last frame is included. For example, compare frames 10, 12, ..., 50 of two videos:
+```bash
+cvvdp --test test.mp4 --ref reference.mp4 --display standard_fhd --frames 10:2:50
+```
+`--nframes` limits the number of the selected frames further.
+
 Compare two HDR video files. Note that a display model with the right EOTF must be used.
 ```bash
 cvvdp --test test_hdr_video.mp4 --ref reference_hdr_video.mp4 --display standard_hdr_pq
@@ -157,7 +163,7 @@ Unlike most image quality metrics, ColorVideoVDP needs physical specification of
 
 You specify the display by passing `--display` argument to `cvvdp`. Run with `--display ?` to get a list of available display models. 
 
-Note that the specification in `display_models.json` is for the display and not the image. If you select to use `standard_4k` with the resolution of 3840x2160 for your display and pass a 1920x1080 image, the metric will assume that the image occupies one quarter of that display (the central portion). If the image resolution happens to be larger than the display resolution, it will *not* be cropped and instead ColorVideoVDP will assume a larger display. If you want to enlarge (or shrink) the image to the full resolution of the display, pass `--full-screen-resize {bilinear,bicubic,nearest,area}` option (for now it works with video only). 
+Note that the specification in `display_models.json` is for the display and not the image. If you select to use `standard_4k` with the resolution of 3840x2160 for your display and pass a 1920x1080 image, the metric will assume that the image occupies one quarter of that display (the central portion). If the image resolution happens to be larger than the display resolution, it will *not* be cropped and instead ColorVideoVDP will assume a larger display. If you want to enlarge (or shrink) the image to the full resolution of the display, pass `--full-screen-resize {bilinear,bicubic,nearest,area}` option (it works with videos, images and image sequences). The aspect ratio of the video is preserved: if it differs from that of the display, the video is resized to fit within the display (its width or height is smaller than the display resolution) and a warning is shown. The same can be set for a display with the `"full_screen_resize"` field in `display_models.json`; the command line option takes precedence (`--full-screen-resize none` disables the resizing set in the display model). 
 
 The display model also determines the colour space and transfer function (EOTF) used for the input content. For example, when the input is an HDR video encoded using PQ EOTF,  you need to pass -d standard_hdr_pq. See [HDR content](#hdr-content) for more information. 
 
@@ -215,9 +221,9 @@ Add `--verbose` to check whether the metadata was correctly decoded. It is also 
 
 ## Chroma upsampling
 
-4:2:0 and 4:2:2 video (both regular video files and .yuv files) is upsampled to 4:4:4 with a Lanczos-3 filter by default. Pass `--chroma-upsampling {bilinear,bicubic,lanczos3}` to select another filter. 
+4:2:0 and 4:2:2 video (both regular video files and .yuv files) is upsampled to 4:4:4 with bilinear interpolation by default. Pass `--chroma-upsampling {bilinear,bicubic,lanczos3}` to select another filter (e.g. `lanczos3` for a sharper reconstruction). 
 
-The filter phases follow the location of the 4:2:0 chroma samples, given as `chroma_420_sample_loc_type` (H.273 / ISO/IEC 23091-2 Subclause 8.7, values 0-5). By default (`--chroma-420-sample-loc-type auto`), the type is taken from the video stream (`chroma_location` in ffprobe); when the stream does not specify it, and for .yuv files, the H.264/HEVC default 0 is assumed (chroma horizontally co-sited with the even luma columns, vertically halfway between rows). Pass `--chroma-420-sample-loc-type 1` for JPEG/MPEG-1 style (centred) content, or any type from 0 to 5. There is no 4:2:2 equivalent: 4:2:2 chroma is always treated as co-sited with the even luma columns (BT.601/709/2020). Both options are ignored with `--ffmpeg-cc`. Versions before 0.5.8 used bilinear upsampling with centred chroma, which shifted the chroma of type-0 content by half a pixel; pass `--chroma-upsampling bilinear --chroma-420-sample-loc-type 1` to reproduce that behaviour for 4:2:0 video. 
+The filter phases follow the location of the 4:2:0 chroma samples, given as `chroma_420_sample_loc_type` (H.273 / ISO/IEC 23091-2 Subclause 8.7, values 0-5). By default (`--chroma-420-sample-loc-type auto`), the type is taken from the video stream (`chroma_location` in ffprobe); when the stream does not specify it, and for .yuv files, the H.264/HEVC default 0 is assumed (chroma horizontally co-sited with the even luma columns, vertically halfway between rows). Pass `--chroma-420-sample-loc-type 1` for JPEG/MPEG-1 style (centred) content, or any type from 0 to 5. There is no 4:2:2 equivalent: 4:2:2 chroma is always treated as co-sited with the even luma columns (BT.601/709/2020). Both options are ignored with `--ffmpeg-cc`. Versions before 0.5.8 used bilinear upsampling with centred chroma, which shifted the chroma of type-0 content by half a pixel; pass `--chroma-420-sample-loc-type 1` to reproduce that behaviour for 4:2:0 video. 
 
 ## Reporting metric results
 

@@ -19,7 +19,7 @@ from pycvvdp.vq_exception import vq_exception
 
 logger = logging.getLogger(__name__)
 from pycvvdp.video_source import (
-    video_source_dm, video_source_array, numpy2torch_frame, video_source, reshuffle_dims)
+    video_source_dm, video_source_array, numpy2torch_frame, video_source, reshuffle_dims, fit_resize_resolution, clip_frame_range)
 from pycvvdp.video_source_yuv import video_reader_yuv
 from pycvvdp.chroma_upsampling import upsample_chroma, resolve_chroma_420_sample_loc_type, DEFAULT_CHROMA_UPSAMPLING
 
@@ -115,9 +115,10 @@ class video_reader:
 
     prefetch_frames = 4  # How many frames to decode ahead
 
-    def __init__(self, vidfile, frames=-1, resize_fn=None, resize_height=-1, resize_width=-1, verbose=False, chroma_upsampling=DEFAULT_CHROMA_UPSAMPLING, chroma_420_sample_loc_type='auto'):
+    def __init__(self, vidfile, frames=-1, resize_fn=None, resize_height=-1, resize_width=-1, verbose=False, chroma_upsampling=DEFAULT_CHROMA_UPSAMPLING, chroma_420_sample_loc_type='auto', preserve_aspect_ratio=False, frame_range=None):
 
         self._frame_queue = None
+        self.frame_range = frame_range
         self._eof = False
 
         if not os.path.isfile(vidfile):
@@ -167,10 +168,20 @@ class video_reader:
             else:
                 frames_in_vstream = -1 # Unspecified number of frames
 
+        # Select a range of frames (--frames). The selection is done with an ffmpeg filter in _apply_frame_range()
+        if self.frame_range is not None:
+            if frames_in_vstream != -1:
+                self.frame_range = clip_frame_range(self.frame_range, frames_in_vstream, vidfile)
+            frames_in_vstream = len(self.frame_range) # Upper bound if the number of frames is unknown
+
         if frames<0:
             self.frames = frames_in_vstream
         else:
             self.frames = frames if frames_in_vstream==-1 else min( frames_in_vstream, frames ) # Use at most as many frames as passed in "frames" argument
+
+        # Reduce the resize resolution so that the aspect ratio of the video is preserved
+        if resize_fn is not None and preserve_aspect_ratio:
+            resize_width, resize_height = fit_resize_resolution(self.src_width, self.src_height, (resize_width, resize_height), vidfile)
 
         self._setup_ffmpeg(vidfile, resize_fn, resize_height, resize_width, verbose)
         self.curr_frame = -1
@@ -185,12 +196,15 @@ class video_reader:
             self.bpp = 3 # bytes per pixel
             self.dtype = np.uint8
 
-        stream = ffmpeg.input(vidfile)
+        stream = self._apply_frame_range(ffmpeg.input(vidfile))
         if (resize_fn is not None) and (resize_width!=self.width or resize_height!=self.height):
             resize_mode = resize_fn if resize_fn != 'nearest' else 'neighbor'
             stream = ffmpeg.filter(stream, 'scale', resize_width, resize_height, flags=resize_mode)
             self.width = resize_width
             self.height = resize_height
+        if resize_fn is not None:
+            self.resize_width = resize_width
+            self.resize_height = resize_height
 
         self.frame_bytes = int(self.width * self.height * self.bpp)
 
@@ -198,6 +212,19 @@ class video_reader:
         stream = ffmpeg.output(stream, 'pipe:', format='rawvideo', pix_fmt=out_pix_fmt).global_args( '-loglevel', log_level )
         #.global_args('-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda') - no effect on decoding speed
         self.process = ffmpeg.run_async(stream, pipe_stdout=True)
+
+    # Add ffmpeg filters that select the frames from self.frame_range (first:step:last)
+    def _apply_frame_range(self, stream):
+        fr = self.frame_range
+        if fr is None:
+            return stream
+        # trim also stops decoding after the last selected frame
+        stream = ffmpeg.filter(stream, 'trim', start_frame=fr.start, end_frame=fr[-1]+1)
+        if fr.step > 1:
+            stream = ffmpeg.filter(stream, 'select', f'not(mod(n,{fr.step}))')
+        # Renumber timestamps so that the (constant frame rate) rawvideo output does not duplicate frames to fill the gaps
+        stream = ffmpeg.filter(stream, 'setpts', 'N/FRAME_RATE/TB')
+        return stream
 
     # Started on the first read, as subclasses may change frame_bytes after _setup_ffmpeg
     def _start_prefetch(self):
@@ -273,8 +300,8 @@ class video_reader:
 Decode frames to Yuv, perform upsampling and color conversion with pytorch (on the GPU)
 '''
 class video_reader_yuv_pytorch(video_reader):
-    def __init__(self, vidfile, frames=-1, resize_fn=None, resize_height=-1, resize_width=-1, verbose=False, chroma_upsampling=DEFAULT_CHROMA_UPSAMPLING, chroma_420_sample_loc_type='auto'):
-        super().__init__(vidfile, frames, resize_fn, resize_height, resize_width, verbose, chroma_upsampling=chroma_upsampling, chroma_420_sample_loc_type=chroma_420_sample_loc_type)
+    def __init__(self, vidfile, frames=-1, resize_fn=None, resize_height=-1, resize_width=-1, verbose=False, chroma_upsampling=DEFAULT_CHROMA_UPSAMPLING, chroma_420_sample_loc_type='auto', preserve_aspect_ratio=False, frame_range=None):
+        super().__init__(vidfile, frames, resize_fn, resize_height, resize_width, verbose, chroma_upsampling=chroma_upsampling, chroma_420_sample_loc_type=chroma_420_sample_loc_type, preserve_aspect_ratio=preserve_aspect_ratio, frame_range=frame_range)
 
         y_channel_pixels = int(self.width*self.height)
         self.y_pixels = y_channel_pixels
@@ -325,7 +352,7 @@ class video_reader_yuv_pytorch(video_reader):
             self.resize_height = resize_height
             self.resize_width = resize_width
 
-        stream = ffmpeg.input(vidfile)
+        stream = self._apply_frame_range(ffmpeg.input(vidfile))
         log_level = 'info' if verbose else 'quiet'
         stream = ffmpeg.output(stream, 'pipe:', format='rawvideo', pix_fmt=out_pix_fmt).global_args( '-loglevel', log_level )
         self.process = ffmpeg.run_async(stream, pipe_stdout=True)
@@ -442,7 +469,7 @@ The readers are initialized on the first frame access - this allows to pickle an
 '''
 class video_source_video_file(video_source_dm):
 
-    def __init__( self, test_fname, reference_fname, display_photometry='sdr_4k_30', config_paths=[], fps=None, frames=-1, full_screen_resize=None, resize_resolution=None, ffmpeg_cc=False, verbose=False, ignore_framerate_mismatch=False, chroma_upsampling=DEFAULT_CHROMA_UPSAMPLING, chroma_420_sample_loc_type='auto' ):
+    def __init__( self, test_fname, reference_fname, display_photometry='sdr_4k_30', config_paths=[], fps=None, frames=-1, full_screen_resize=None, resize_resolution=None, ffmpeg_cc=False, verbose=False, ignore_framerate_mismatch=False, chroma_upsampling=DEFAULT_CHROMA_UPSAMPLING, chroma_420_sample_loc_type='auto', frame_range=None ):
 
         self.fs_width = -1 if full_screen_resize is None else resize_resolution[0]
         self.fs_height = -1 if full_screen_resize is None else resize_resolution[1]
@@ -455,6 +482,7 @@ class video_source_video_file(video_source_dm):
         self.reference_fname = reference_fname
         self.test_fname = test_fname
         self.in_frames = frames
+        self.frame_range = frame_range # Range of frames to read (--frames), selected with an ffmpeg filter
         self.full_screen_resize = full_screen_resize
         self.resize_resolution = resize_resolution
         self.ffmpeg_cc = ffmpeg_cc
@@ -491,8 +519,17 @@ class video_source_video_file(video_source_dm):
     def init_readers(self):
         if self.reference_vidr is None:
             chroma_args = { 'chroma_upsampling': self.chroma_upsampling, 'chroma_420_sample_loc_type': self.chroma_420_sample_loc_type }
-            self.reference_vidr = self.reader(self.reference_fname, self.in_frames, resize_fn=self.full_screen_resize, resize_width=self.fs_width, resize_height=self.fs_height, verbose=self.verbose, **chroma_args)
-            self.test_vidr = self.reader(self.test_fname, self.in_frames, resize_fn=self.full_screen_resize, resize_width=self.fs_width, resize_height=self.fs_height, verbose=self.verbose, **chroma_args)
+            # The reference is resized to fit the display while preserving its aspect ratio; the test video is then resized to the same resolution
+            self.reference_vidr = self.reader(self.reference_fname, self.in_frames, resize_fn=self.full_screen_resize, resize_width=self.fs_width, resize_height=self.fs_height, verbose=self.verbose, preserve_aspect_ratio=True, frame_range=self.frame_range, **chroma_args)
+            if self.full_screen_resize is not None:
+                self.fs_width, self.fs_height = self.reference_vidr.resize_width, self.reference_vidr.resize_height
+                self.resize_resolution = (self.fs_width, self.fs_height)
+            self.test_vidr = self.reader(self.test_fname, self.in_frames, resize_fn=self.full_screen_resize, resize_width=self.fs_width, resize_height=self.fs_height, verbose=self.verbose, frame_range=self.frame_range, **chroma_args)
+            if self.full_screen_resize is not None:
+                t_ar = self.test_vidr.src_width / self.test_vidr.src_height
+                r_ar = self.reference_vidr.src_width / self.reference_vidr.src_height
+                if abs(t_ar - r_ar) > 0.01 * r_ar:
+                    logging.warning( f"The aspect ratio of the test video ({self.test_vidr.src_width}x{self.test_vidr.src_height}) differs from that of the reference video ({self.reference_vidr.src_width}x{self.reference_vidr.src_height}). The test video is stretched to {self.fs_width}x{self.fs_height}." )
 
             if self.test_vidr.frames == -1 and self.reference_vidr.frames == -1:
                 logging.error( "Neither test nor reference video contains meta-data with the number of frames. You need to pass '--count-frames' or specify it with '--nframes' argument." )
@@ -519,9 +556,11 @@ class video_source_video_file(video_source_dm):
                     rs_str = ""
                 else:
                     rs_str = f"->[{self.resize_resolution[0]}x{self.resize_resolution[1]}]"
+                fr = vr.frame_range if hasattr(vr, 'frame_range') else None
+                fr_str = "" if fr is None else f" (selected {fr.start}:{fr.step}:{fr[-1]})"
                 if not self.ignore_framerate_mismatch:
                     self.fps = vr.avg_fps if self.fps is None else self.fps
-                    logging.debug(f"  [{vr.src_width}x{vr.src_height}]{rs_str}, colorspace: {vr.color_space}, color transfer: {vr.color_transfer}, fps: {self.fps}, pixfmt: {vr.in_pix_fmt}, chroma upsampling: {vr.chroma_upsampling} (chroma_420_sample_loc_type={vr.chroma_420_sample_loc_type}), frames: {self.frames}" )
+                    logging.debug(f"  [{vr.src_width}x{vr.src_height}]{rs_str}, colorspace: {vr.color_space}, color transfer: {vr.color_transfer}, fps: {self.fps}, pixfmt: {vr.in_pix_fmt}, chroma upsampling: {vr.chroma_upsampling} (chroma_420_sample_loc_type={vr.chroma_420_sample_loc_type}), frames: {self.frames}{fr_str}" )
 
             # Check whether the dimensions of test and reference video matches. If not, raise an exception.
             # With full-screen resize, both videos are resized to the same resolution, so they can differ.
@@ -705,9 +744,12 @@ class video_source_image_frames(video_source_dm):
         (self.test_fname, test_has_frame_no) = self.convert_c2python_format_str(test_fname)
         (self.reference_fname, ref_has_frame_no) = self.convert_c2python_format_str(reference_fname)
 
-        if full_screen_resize:
-            logging.error("full-screen-resize not implemented for images.")
-            raise vq_exception( "Not implemented" )
+        # Full-screen resize: both test and reference are resized to resize_resolution (reduced to preserve the aspect ratio)
+        self.full_screen_resize = full_screen_resize if full_screen_resize else None
+        self.resize_resolution = resize_resolution
+        self.out_size = None  # (width, height) after resizing, set in get_video_size()
+        self.img_cache = None
+        self.ref_img_cache = None
 
         if test_has_frame_no != ref_has_frame_no:
             logger.error( "Both test and reference names must contain `%0Nd` string to be replaced with a frame number" )
@@ -775,7 +817,20 @@ class video_source_image_frames(video_source_dm):
         if self.video_size is None:
             # Need to load first image to get the dimensions
             self.img_cache = load_image_as_array(self.ff_name)
-            self.video_size = (self.img_cache.shape[0], self.img_cache.shape[1], self.N)
+            ref_ff_name = self.reference_fname.format(self.frame_range[0]) if self.fps>0 else self.reference_fname
+            self.ref_img_cache = load_image_as_array(ref_ff_name)
+            ref_h, ref_w = self.ref_img_cache.shape[0:2]
+            test_h, test_w = self.img_cache.shape[0:2]
+            if self.full_screen_resize is None:
+                if (test_w, test_h) != (ref_w, ref_h):
+                    raise vq_exception( f"Test and reference images have different resolutions: test '{self.ff_name}' is {test_w}x{test_h}, reference '{ref_ff_name}' is {ref_w}x{ref_h}. Pass `--full-screen-resize` to resize both images to the resolution of the display." )
+                self.video_size = (test_h, test_w, self.N)
+            else:
+                # Fit the reference within resize_resolution, preserving its aspect ratio; the test image is resized to the same resolution
+                self.out_size = fit_resize_resolution(ref_w, ref_h, self.resize_resolution, ref_ff_name)
+                if abs(test_w/test_h - ref_w/ref_h) > 0.01 * ref_w/ref_h:
+                    logging.warning( f"The aspect ratio of the test image ({test_w}x{test_h}) differs from that of the reference image ({ref_w}x{ref_h}). The test image is stretched to {self.out_size[0]}x{self.out_size[1]}." )
+                self.video_size = (self.out_size[1], self.out_size[0], self.N)
 
         return self.video_size
 
@@ -787,8 +842,13 @@ class video_source_image_frames(video_source_dm):
         else:
             return self._get_frame( self.test_fname, frame_idx, device, is_test=True, colorspace=colorspace)
 
-    def get_reference_frame( self, frame_idx, device, colorspace="Y" ) -> Tensor:
-        return self._get_frame( self.reference_fname, frame_idx, device, is_test=False, colorspace=colorspace)
+    def get_reference_frame( self, frame, device, colorspace="Y" ) -> Tensor:
+        if frame==0 and not self.ref_img_cache is None:
+            I = self._get_frame( self.reference_fname, frame, device, colorspace, is_test=True, cache_img=self.ref_img_cache )
+            self.ref_img_cache = None
+            return I
+        else:
+            return self._get_frame( self.reference_fname, frame, device, is_test=False, colorspace=colorspace)
 
     def _get_frame(self, file_name, frame_idx, device, colorspace, is_test, cache_img=None):
 
@@ -801,7 +861,25 @@ class video_source_image_frames(video_source_dm):
             img = load_image_as_array(file_name)
 
         img_torch = numpy2torch_frame(img, 0, device)
-        I = self.apply_dm_and_color_transform(img_torch, colorspace, is_test=is_test)    
+
+        if self.full_screen_resize is not None:
+            if self.out_size is None:
+                self.get_video_size()
+            out_w, out_h = self.out_size
+            if img_torch.shape[-2] != out_h or img_torch.shape[-1] != out_w:
+                # Resize display-encoded (or linear for HDR formats) values, before the display model is applied - as for video
+                img_torch = torch.nn.functional.interpolate( img_torch[:,:,0], size=(out_h, out_w), mode=self.full_screen_resize ).unsqueeze(2)
+                if np.issubdtype(img.dtype, np.integer):
+                    img_torch = img_torch.clip(0., 1.)  # Remove the overshoots of bicubic interpolation
+                else:
+                    img_torch = img_torch.clamp(min=0.) # Floating point (e.g. HDR) images can exceed 1
+        else:
+            # Frames of an image sequence must all have the resolution of the first test frame
+            vid_h, vid_w = self.get_video_size()[0:2]
+            if img_torch.shape[-2] != vid_h or img_torch.shape[-1] != vid_w:
+                raise vq_exception( f"Image '{file_name}' is {img_torch.shape[-1]}x{img_torch.shape[-2]}, but {vid_w}x{vid_h} is expected (the resolution of the first test frame). Test and reference images must have the same resolution, or pass `--full-screen-resize` to resize them to the resolution of the display." )
+
+        I = self.apply_dm_and_color_transform(img_torch, colorspace, is_test=is_test)
         return I
 
         # if not full_screen_resize is None:
@@ -955,7 +1033,8 @@ class video_source_file(video_source):
                                 ffmpeg_cc=ffmpeg_cc,
                                 verbose=verbose,
                                 chroma_upsampling=chroma_upsampling,
-                                chroma_420_sample_loc_type=chroma_420_sample_loc_type )
+                                chroma_420_sample_loc_type=chroma_420_sample_loc_type,
+                                frame_range=frame_range )
 
     # Return (height, width, frames) tuple with the resolution and
     # the length of the video clip.

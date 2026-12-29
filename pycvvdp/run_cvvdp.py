@@ -106,15 +106,15 @@ def parse_args(arg_list=None):
     parser.add_argument("-c", "--config-paths", type=str, nargs='+', default=[], help="One or more paths to configuration files or directories. The main configurations files are `display_models.json`, `color_spaces.json` and `cvvdp_parameters.json`. The file name must start as the name of the original config file.")
     parser.add_argument("-d", "--display", type=str, nargs='+', default=["standard_4k"], help="one or two display names, e.g. 'HTC Vive', or ? to print the list of models. If two are given, the first is used for the test and the second for the reference.")
     parser.add_argument("--source-colorspace", type=str, nargs='+', default=None, help="one or two colour space names from color_spaces.json (e.g. sRGB, BT.709, BT.2020, BT.2020-PQ, BT.709-linear) or 'auto'. Overrides the \"colorspace\" field of the display model(s). If two are given, the first is used for the test and the second for the reference content.")
-    parser.add_argument("-n", "--nframes", type=int, default=-1, help="the number of video frames you want to compare")
+    parser.add_argument("--frames", type=str, default=None, help='Range of frames specified as first:step:last, first:last, or first: (Matlab notation). Frames are counted from 0 and the last frame is included. Works with videos (including .yuv files) and image frames, but not with --temp-resample. When the last frame is not given, at most frame 10000 is used.')
+    parser.add_argument("-n", "--nframes", type=int, default=-1, help="[Depreciated, use --frames instead] The number of video frames you want to compare")
     parser.add_argument("--count-frames", action='store_true', default=False, help="Use accurate method to count frames in a video. Slower but accurate. Use if you see frame read errors.")
-    parser.add_argument("-f", "--full-screen-resize", choices=['bilinear', 'bicubic', 'nearest', 'area'], default=None, help="Both test and reference videos will be resized to match the full resolution of the display. Currently works only with videos.")
+    parser.add_argument("-f", "--full-screen-resize", choices=['bilinear', 'bicubic', 'nearest', 'area', 'none'], default=None, help="Both test and reference videos will be resized to match the full resolution of the display (works with videos and images). Overrides \"full_screen_resize\" of the display model; pass 'none' to disable the resizing set in the display model.")
     parser.add_argument("-m", "--metric", choices=available_metrics, nargs='+', default=['cvvdp'], help='Select which metric(s) to run')
-    parser.add_argument("--temp-padding", choices=['replicate', 'symmetric'], default=None, help='How to pad the video in the time domain (for the temporal filters). "replicate" - repeat the first frame. "symmetric" - mirror the first frames. The metric default is used when unspecified.')
     parser.add_argument("--spatial-padding", choices=['symmetric', 'zero', 'valid'], default=None, help='How to pad the video beyond the image frame (for the spatial decomposition). "symmetric" - mirror-like reflection. "valid" - crop the pixels for which spatial filters cannot be applied; "zero" - set the pixels outside the frame to 0. The metric default is used when unspecified.')
+    parser.add_argument("--temp-padding", choices=['replicate', 'symmetric', 'valid'], default='replicate', help='How to pad the video in the time domain (for the temporal filters). "replicate" - repeat the first frame. "symmetric" - mirror the first frames. "valid" - no padding: the first frames (the temporal filter length - 1) only initialise the filter, and the quality, heatmap and distogram are computed for the remaining frames.')
     parser.add_argument("--pix-per-deg", type=float, default=None, help='Overwrite display geometry and use the provided pixels per degree value.')
     parser.add_argument("--fps", type=float, default=None, help='Frames per second. It will overwrite frame rate stored in the video file. Required when passing an array of image files.')
-    parser.add_argument("--frames", type=str, default=None, help='Range of frames specified as first:step:last, first:last, or first: (Matlab notation). Currently works only with frames provided as images. When the last frame is not given, at most frame 10000 is used.')
     parser.add_argument("--gpu-mem", type=float, default=None, help='How much GPU memory can we use in GB. Use if CUDA reports out of mem errors, or you want to run multiple instances at the same time.')
     parser.add_argument("--block-frames", type=int, default=None, help='How many video frames to process at once. Selected automatically when unspecified (recommended). Larger blocks may be faster on GPUs, but need more memory.')
     parser.add_argument("-q", "--quiet", action='store_true', default=False, help="Do not print any information but the final JOD value. Warning message will be still printed.")
@@ -190,6 +190,10 @@ def run_on_args(args):
             frame_range = range(sn[0],(sn[2]+1),sn[1])
         elif len(ss) <= 2:
             frame_range = range(sn[0],(sn[1]+1))
+
+        if args.temp_resample>=0:
+            logging.error( "--frames cannot be used with --temp-resample." )
+            sys.exit(1)
 
 
     device = utils.get_best_device(args.device)
@@ -309,6 +313,12 @@ def run_on_args(args):
             csv.writer(res_fh).writerow( ['test', 'reference'] + [mm.short_name() for mm in metrics] )
 
 
+    # --full-screen-resize takes precedence over "full_screen_resize" of the display model
+    if args.full_screen_resize is not None:
+        full_screen_resize = None if args.full_screen_resize == 'none' else args.full_screen_resize
+    else:
+        full_screen_resize = getattr(display_geometry, 'full_screen_resize', None)
+
     for kk in range( max(N_test, N_ref) ): # For each test and reference pair
         test_file = args.test[min(kk,N_test-1)]
         ref_file = args.ref[min(kk,N_ref-1)]
@@ -326,7 +336,7 @@ def run_on_args(args):
                                                 max_fps=(args.temp_resample if args.temp_resample>0 else None),
                                                 display_photometry=display_photometry,
                                                 config_paths=args.config_paths,
-                                                full_screen_resize=args.full_screen_resize,
+                                                full_screen_resize=full_screen_resize,
                                                 resize_resolution=display_geometry.resolution,
                                                 frames=nframes,
                                                 ffmpeg_cc=args.ffmpeg_cc,
@@ -337,7 +347,7 @@ def run_on_args(args):
                     vs = video_source_file( test_file, ref_file,
                                                 display_photometry=display_photometry,
                                                 config_paths=args.config_paths,
-                                                full_screen_resize=args.full_screen_resize,
+                                                full_screen_resize=full_screen_resize,
                                                 resize_resolution=display_geometry.resolution,
                                                 frames=nframes,
                                                 fps=args.fps,
@@ -420,7 +430,7 @@ def main():
             logging.error( str(ex) )
             if args.debug:
                 traceback.print_exc()
-            sys.exit(1)
+            sys.exit(1) # Non-zero exit code, so that scripts can detect the error
 
 if __name__ == '__main__':
     main()

@@ -463,9 +463,16 @@ class vvdp_display_photo_eotf(vvdp_display_photometry):
 # http://www.sitesinvr.com/viewer/htcvive/index.html
 class vvdp_display_geometry:
 
-    def __init__(self, resolution, distance_m=None, distance_display_heights=None, fov_horizontal=None, fov_vertical=None, fov_diagonal=None, diagonal_size_inches=None, ppd=None) -> None:
+    FULL_SCREEN_RESIZE_METHODS = ('bilinear', 'bicubic', 'nearest', 'area')
+
+    def __init__(self, resolution, distance_m=None, distance_display_heights=None, fov_horizontal=None, fov_vertical=None, fov_diagonal=None, diagonal_size_inches=None, ppd=None, full_screen_resize=None) -> None:
 
         self.resolution = resolution
+
+        # Resize the content to the full resolution of the display (as --full-screen-resize), None = no resizing
+        if not full_screen_resize in vvdp_display_geometry.FULL_SCREEN_RESIZE_METHODS + (None,):
+            raise RuntimeError( f"Unknown full_screen_resize method '{full_screen_resize}'. Use one of: {', '.join(vvdp_display_geometry.FULL_SCREEN_RESIZE_METHODS)}." )
+        self.full_screen_resize = full_screen_resize
 
         ar = resolution[0]/resolution[1] # width/height
 
@@ -622,6 +629,8 @@ class vvdp_display_geometry:
             logging.info( '  Display size: {w:.2f} x {h:.2f} deg'.format( w=self.display_size_deg[0], h=self.display_size_deg[1] ) )
             logging.info( '  Viewing distance: {d:.3f} m'.format(d=self.distance_m) )
             logging.info( '  Pixels-per-degree (center): {ppd:.2f}'.format(ppd=self.get_ppd()) )
+        if self.full_screen_resize is not None:
+            logging.info( f'  Full-screen resize: {self.full_screen_resize}' )
 
     @classmethod
     def load( cls, display_name, config_paths=[] ):
@@ -640,9 +649,10 @@ class vvdp_display_geometry:
         inches_to_meters = 0.0254
 
         W, H = model["resolution"]
+        full_screen_resize = model.get("full_screen_resize", None)
 
         if "pixels_per_degree" in model:
-            obj = vvdp_display_geometry( (W, H), ppd=model["pixels_per_degree"])
+            obj = vvdp_display_geometry( (W, H), ppd=model["pixels_per_degree"], full_screen_resize=full_screen_resize)
         else:
             if "fov_diagonal" in model: fov_diagonal = model["fov_diagonal"]
             else:                       fov_diagonal = None
@@ -655,5 +665,5 @@ class vvdp_display_geometry:
             elif "diagonal_size_inches" in model: diag_size_inch = model["diagonal_size_inches"]
             else:                                 diag_size_inch = None
 
-            obj = vvdp_display_geometry( (W, H), distance_m=distance_m, fov_diagonal=fov_diagonal, diagonal_size_inches=diag_size_inch)
+            obj = vvdp_display_geometry( (W, H), distance_m=distance_m, fov_diagonal=fov_diagonal, diagonal_size_inches=diag_size_inch, full_screen_resize=full_screen_resize)
         return obj
