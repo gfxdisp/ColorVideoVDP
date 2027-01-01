@@ -25,6 +25,14 @@ The metric is explained in detail in:
 
 If you use the metric in your research, please cite the paper above. 
 
+# Binary release: ColorVideoVDP-halide 
+
+For just running the metric, we recommend installing [ColorVideoVDP-halide](https://github.com/gfxdisp/ColorVideoVDP-halide). It is an official port of the metric to [Halide](https://halide-lang.org/) - a language for fast, portable computation on images and tensors. ColorVideoVDP-halide is substantially faster than the PyTorch ColorVideoVDP from this repository (5-15x), relies on far fewer dependencies (can be installed in seconds), and can run on CUDA, OpenCL, Vulkan, or CPU. It includes a command-line interface and a Python wrapper. It replicates most of the functionality of the PyTorch version (up to version 0.5.8), but it is not differentiable, so it cannot be used as a loss function. 
+
+# ST 2144-10, Visible Difference Predictors — Color Video Visible Difference Predictor (CVVDP)
+
+ColorVideoVDP is published as an [SMPTE ST 2144-10 standard](https://doi.org/10.5594/SMPTE.ST2144-10.2026-11). To use the version as described in the standard, use version `0.5.x`, where `x` is the latest version available. `0.5.x` releases will use the parameters from the standard and introduce only bug fixes and improvements that do not alter the predictions. Newer versions may be tuned differently than the one described in the standard. For those reasons, it is important to report the ColorVideoVDP version number with its predictions.
+
 # Other metrics: ColorVideoVDP-ML, PU-PSNR
 
 The repository also contains code for other metrics, such as PU-PSNR, or ColorVideoVDP-ML. See [metrics.md](/metrics.md) for more information.
